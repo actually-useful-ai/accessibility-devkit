@@ -273,9 +273,12 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 [MIT](LICENSE).
 
-## Around here
+## Related
 
-[Luke Steuber](https://github.com/lukeslp) · [Data Poems](https://github.com/data-poems) · [Ambient Time](https://github.com/ambient-time) · [Actually Useful AI](https://github.com/actually-useful-ai) · [One Impossible Thing](https://github.com/one-impossible-thing)
-
-Made by [Luke Steuber](https://lukesteuber.com). Questions or collaboration:
-[luke@lukesteuber.com](mailto:luke@lukesteuber.com).
+- [Craft](https://github.com/actually-useful-ai/craft)
+- [Team](https://github.com/actually-useful-ai/team)
+- [Humanize](https://github.com/actually-useful-ai/humanize)
+- [Intentional UX](https://github.com/actually-useful-ai/intentional-ux)
+- [Platforms](https://github.com/actually-useful-ai/platforms)
+- [Awesome Accessibility](https://github.com/lukeslp/awesome-accessibility)
+- [Accessibility Atlas](https://github.com/lukeslp/accessibility-atlas)
