@@ -17,6 +17,8 @@ permissions:
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ inputs.ref || github.ref }}
 
   npm:
     name: Publish npm packages
@@ -95,6 +97,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - run: npx --yes @accessibility-devkit/cli@1.1.2 contrast '#000000' '#ffffff'
-      - run: python -m pip install accessibility-devkit==1.1.2
-      - run: accessibility-devkit contrast '#000000' '#ffffff'
+      - run: |
+          version="${RELEASE_TAG#v}"
+          npx --yes "@accessibility-devkit/cli@$version" contrast '#000000' '#ffffff'
+          python -m pip install "accessibility-devkit==$version"
+          accessibility-devkit contrast '#000000' '#ffffff'
+        env:
+          RELEASE_TAG: ${{ inputs.ref || github.ref_name }}
