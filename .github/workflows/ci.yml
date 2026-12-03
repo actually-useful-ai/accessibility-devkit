@@ -2,6 +2,11 @@ name: CI
 
 on:
   workflow_call:
+    inputs:
+      ref:
+        description: Git ref to verify
+        required: false
+        type: string
   pull_request:
   push:
     branches: [master]
@@ -19,6 +24,8 @@ jobs:
         node: [22, 24]
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v7
         with:
@@ -44,6 +51,8 @@ jobs:
         python: ['3.11', '3.12', '3.13', '3.14']
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
@@ -52,13 +61,15 @@ jobs:
       - run: PYTHONPATH=python/src python -m unittest discover -s python/tests -v
       - run: python -m build python
       - run: python -m pip install python/dist/*.whl
-      - run: python -c "import accessibility_devkit; assert accessibility_devkit.__version__ == '1.1.2'"
+      - run: python -c "import pathlib, tomllib, accessibility_devkit; expected = tomllib.loads(pathlib.Path('python/pyproject.toml').read_text())['project']['version']; assert accessibility_devkit.__version__ == expected"
 
   contracts:
     name: Runtime contract parity
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v7
         with:

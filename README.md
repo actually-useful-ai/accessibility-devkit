@@ -2,8 +2,6 @@
 
 Accessibility Devkit helps a team turn accessibility concerns into work people can act on.
 
-[![Installation guide](https://img.shields.io/badge/Install-Get_started-2563eb?style=flat-square)](#install-the-published-release) [![MIT code license](https://img.shields.io/badge/Code-MIT-181717?style=flat-square)](LICENSE) [![Actually Useful AI collection](https://img.shields.io/badge/Actually_Useful_AI-Collection-181717?style=flat-square)](https://github.com/actually-useful-ai)
-
 The review plugin looks for barriers in an interface and explains each finding in practical terms: what someone is trying to do, what gets in the way, who it affects, the smallest useful repair, and how the team should verify the result. Advocates can use that evidence to describe the impact on people. Engineering managers can use it to set priorities, assign work, and define what “done” means. Engineers can use the TypeScript packages to fix common problems in code.
 
 The project has three parts:
@@ -265,20 +263,6 @@ pnpm changeset   # describe a change for versioning
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
-## Author
-
-**Luke Steuber** · [lukesteuber.com](https://lukesteuber.com) · [@lukesteuber.com](https://bsky.app/profile/lukesteuber.com)
-
 ## License
 
 [MIT](LICENSE).
-
-## Related
-
-- [Craft](https://github.com/actually-useful-ai/craft)
-- [Team](https://github.com/actually-useful-ai/team)
-- [Humanize](https://github.com/actually-useful-ai/humanize)
-- [Intentional UX](https://github.com/actually-useful-ai/intentional-ux)
-- [Platforms](https://github.com/actually-useful-ai/platforms)
-- [Awesome Accessibility](https://github.com/lukeslp/awesome-accessibility)
-- [Accessibility Atlas](https://github.com/lukeslp/accessibility-atlas)

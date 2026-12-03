@@ -5,7 +5,7 @@ Accessibility Devkit is MIT-licensed. The browser packages also use the followin
 | Dependency                                                                              | Used by          | License | Purpose                                          |
 | --------------------------------------------------------------------------------------- | ---------------- | ------- | ------------------------------------------------ |
 | [`@bjornlu/colorblind`](https://github.com/bluwy/colorblind) 1.0.3                      | `accommodations` | MIT     | Color-vision-deficiency simulation               |
-| [`axe-core`](https://github.com/dequelabs/axe-core) 4.12.x                              | `audit`          | MPL-2.0 | Browser accessibility rules engine               |
+| [`axe-core`](https://github.com/dequelabs/axe-core) 4.14.0                              | `audit`          | MPL-2.0 | Browser accessibility rules engine               |
 | [`eslint-plugin-jsx-a11y`](https://github.com/jsx-eslint/eslint-plugin-jsx-a11y) 6.10.x | `audit`          | MIT     | Recommended JSX accessibility lint configuration |
 | [`focus-trap`](https://github.com/focus-trap/focus-trap) 8.2.x                          | `components`     | MIT     | Focus containment for modal interaction patterns |
 
