@@ -18,9 +18,16 @@ export {
 // ============================================================
 
 export interface SessionTimeoutOptions {
-  /** Total idle time before the session expires, in milliseconds. */
+  /**
+   * Total idle time before the session expires, in milliseconds. Must be more
+   * than zero and no more than 2,147,483,647 (about 24.8 days), the longest
+   * delay a browser timer can hold.
+   */
   idleMs: number;
-  /** How long before expiry to fire `onWarn`, in milliseconds (default 60000). */
+  /**
+   * How long before expiry to fire `onWarn`, in milliseconds (default 60000).
+   * When `onWarn` is given this must be shorter than `idleMs`.
+   */
   warnMs?: number;
   /** Called `warnMs` before expiry, so the UI can offer more time. */
   onWarn?: () => void;
@@ -44,11 +51,18 @@ export interface SessionTimeout {
   stop: () => void;
 }
 
+/** The longest delay `setTimeout` can hold; longer values overflow and fire at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
 /**
  * Warns before a session times out and gives the person a way to extend it.
  * This is an implementation helper, not proof of WCAG 2.2.1 conformance; use
  * `assessTimeLimit()` to evaluate the deterministic policy boundaries. Any
  * activity in `activityEvents` — or an explicit `extend()` — restarts the countdown.
+ * Once the session has expired, activity no longer restarts it; only `extend()` does.
+ *
+ * Throws a `RangeError` when `idleMs` is outside the range a timer can hold, or
+ * when `onWarn` is given but `warnMs` leaves no time before expiry to warn in.
  *
  * @param options - Timing, callbacks, and activity configuration
  * @returns A controller with `extend()` and `stop()`
@@ -70,6 +84,16 @@ export function createSessionTimeout(options: SessionTimeoutOptions): SessionTim
   const activityEvents = options.activityEvents ?? ['pointerdown', 'keydown'];
   const target = options.target ?? document;
 
+  if (!Number.isFinite(options.idleMs) || options.idleMs <= 0 || options.idleMs > MAX_TIMER_MS) {
+    throw new RangeError(`idleMs must be more than 0 and at most ${MAX_TIMER_MS} milliseconds.`);
+  }
+  if (options.onWarn && !(warnMs >= 0 && warnMs < options.idleMs)) {
+    throw new RangeError(
+      `warnMs (${warnMs}) must be shorter than idleMs (${options.idleMs}), or the warning can never be given.`,
+    );
+  }
+
+  let expired = false;
   let warnTimer: ReturnType<typeof setTimeout> | null = null;
   let expireTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -82,16 +106,20 @@ export function createSessionTimeout(options: SessionTimeoutOptions): SessionTim
 
   const schedule = (): void => {
     clear();
-    if (options.onWarn && warnMs < options.idleMs) {
+    expired = false;
+    if (options.onWarn) {
       warnTimer = setTimeout(() => options.onWarn?.(), options.idleMs - warnMs);
     }
     expireTimer = setTimeout(() => {
       clear();
+      expired = true;
       options.onExpire();
     }, options.idleMs);
   };
 
-  const onActivity = (): void => schedule();
+  const onActivity = (): void => {
+    if (!expired) schedule();
+  };
   for (const event of activityEvents) {
     target.addEventListener(event, onActivity);
   }
@@ -137,10 +165,43 @@ export interface FieldMemory {
   stop: () => void;
 }
 
+/** Input types that hold nothing a person typed, or that a script may not fill in. */
+const UNREMEMBERED_TYPES = new Set([
+  'password',
+  'hidden',
+  'file',
+  'submit',
+  'reset',
+  'button',
+  'image',
+]);
+
+/** `autocomplete` tokens that mark a secret: passwords, one-time codes, and payment card details. */
+const SECRET_AUTOCOMPLETE = new Set([
+  'current-password',
+  'new-password',
+  'one-time-code',
+  'cc-number',
+  'cc-csc',
+  'cc-exp',
+  'cc-exp-month',
+  'cc-exp-year',
+]);
+
+type RememberedField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+
 /**
- * Remembers what a person has typed into a form and restores it, so information
+ * Remembers what a person has entered into a form and restores it, so information
  * already provided in a process is not requested again (WCAG 3.3.7). Values are
- * keyed by field `name`, saved on input, and restored on setup.
+ * keyed by field `name`, saved on input, and restored on setup. Text fields are
+ * restored only when empty; checkboxes, radio buttons and selects return to the
+ * saved choice.
+ *
+ * Secrets are never stored: password fields (including one switched to text by
+ * a "show password" control), fields whose `autocomplete` marks a password,
+ * one-time code or payment card detail, and hidden and file inputs. Mark any
+ * other field, or a wrapper around several, with `data-field-memory="off"` to
+ * keep it out of storage as well.
  *
  * @param form - The form whose named fields should be remembered
  * @param options - Storage key and backing store
@@ -159,28 +220,103 @@ export function createFieldMemory(
   const storageKey = options.storageKey ?? `field-memory:${form.id || form.name || 'form'}`;
   const storage = options.storage ?? sessionStorage;
 
-  const fields = (): HTMLInputElement[] =>
-    Array.from(form.querySelectorAll<HTMLInputElement>('input[name], textarea[name], select[name]'))
-      // Never persist passwords or one-time secrets.
-      .filter((el) => el.type !== 'password');
+  // A password field stays excluded after a "show password" control changes its
+  // type, or after a framework replaces it with a text input of the same name.
+  const everPassword = new WeakSet<Element>();
+  const passwordNames = new Set<string>();
+  const markPassword = (el: Element): void => {
+    everPassword.add(el);
+    const name = el.getAttribute('name');
+    if (name) passwordNames.add(name);
+  };
+  const notePasswords = (root: ParentNode): void => {
+    root.querySelectorAll('input[type="password" i]').forEach(markPassword);
+  };
+  const absorb = (records: MutationRecord[]): void => {
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        if (record.oldValue?.toLowerCase() === 'password') markPassword(record.target as Element);
+      } else {
+        record.addedNodes.forEach((node) => {
+          if (!(node instanceof Element)) return;
+          if (node.matches('input[type="password" i]')) markPassword(node);
+          notePasswords(node);
+        });
+      }
+    }
+  };
+  // Watches for password fields that are added, or switched to text, after setup.
+  const observer = typeof MutationObserver === 'function' ? new MutationObserver(absorb) : null;
+  observer?.observe(form, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['type'],
+    attributeOldValue: true,
+  });
+  notePasswords(form);
+
+  const isSecret = (el: RememberedField): boolean => {
+    if (el.type === 'password') markPassword(el);
+    if (everPassword.has(el) || passwordNames.has(el.name)) return true;
+    if (el.closest('[data-field-memory="off"]')) return true;
+    const tokens = (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
+    return tokens.some((token) => SECRET_AUTOCOMPLETE.has(token));
+  };
+
+  const fields = (): RememberedField[] =>
+    Array.from(
+      form.querySelectorAll<RememberedField>('input[name], textarea[name], select[name]'),
+    ).filter((el) => !isSecret(el) && !UNREMEMBERED_TYPES.has(el.type));
 
   const save = (): void => {
-    const values: Record<string, string> = {};
-    for (const field of fields()) values[field.name] = field.value;
+    if (observer) absorb(observer.takeRecords());
+    const values: Record<string, string | string[]> = {};
+    for (const field of fields()) {
+      if (field instanceof HTMLInputElement && field.type === 'checkbox') {
+        const checked = Array.isArray(values[field.name]) ? (values[field.name] as string[]) : [];
+        if (field.checked) checked.push(field.value);
+        values[field.name] = checked;
+      } else if (field instanceof HTMLInputElement && field.type === 'radio') {
+        if (field.checked) values[field.name] = field.value;
+      } else if (field instanceof HTMLSelectElement && field.multiple) {
+        values[field.name] = Array.from(field.selectedOptions, (option) => option.value);
+      } else {
+        values[field.name] = field.value;
+      }
+    }
     storage.setItem(storageKey, JSON.stringify(values));
   };
 
   const restore = (): void => {
     const raw = storage.getItem(storageKey);
     if (!raw) return;
-    let values: Record<string, string>;
+    let values: Record<string, unknown>;
     try {
-      values = JSON.parse(raw) as Record<string, string>;
+      values = JSON.parse(raw) as Record<string, unknown>;
     } catch {
       return;
     }
+    if (typeof values !== 'object' || values === null) return;
     for (const field of fields()) {
-      if (field.name in values && field.value === '') field.value = values[field.name];
+      if (!Object.prototype.hasOwnProperty.call(values, field.name)) continue;
+      const stored = values[field.name];
+      if (field instanceof HTMLInputElement && field.type === 'checkbox') {
+        if (Array.isArray(stored)) field.checked = stored.includes(field.value);
+      } else if (field instanceof HTMLInputElement && field.type === 'radio') {
+        if (typeof stored === 'string') field.checked = field.value === stored;
+      } else if (field instanceof HTMLSelectElement) {
+        const wanted = Array.isArray(stored) ? stored : [stored];
+        const options = Array.from(field.options);
+        if (field.multiple) {
+          for (const option of options) option.selected = wanted.includes(option.value);
+        } else {
+          const match = options.find((option) => option.value === wanted[0]);
+          if (match) match.selected = true;
+        }
+      } else if (typeof stored === 'string' && field.value === '') {
+        field.value = stored;
+      }
     }
   };
 
@@ -188,11 +324,16 @@ export function createFieldMemory(
 
   restore();
   form.addEventListener('input', onInput);
+  form.addEventListener('change', onInput);
 
   return {
     save,
     clear: () => storage.removeItem(storageKey),
-    stop: () => form.removeEventListener('input', onInput),
+    stop: () => {
+      observer?.disconnect();
+      form.removeEventListener('input', onInput);
+      form.removeEventListener('change', onInput);
+    },
   };
 }
 
@@ -251,10 +392,13 @@ export interface AuthBarrier {
 /**
  * Inspects a form for common cognitive-function-test barriers under WCAG 3.3.8:
  * inputs that block paste, and credential fields without an `autocomplete`
- * attribute (which prevents password managers from filling them).
+ * attribute (which prevents password managers from filling them). It looks at
+ * password and email inputs and at fields whose `autocomplete` marks a user
+ * name, password or one-time code.
  *
  * This is a static heuristic — it flags things to review, not confirmed
- * failures — and cannot detect paste-blocking added later at runtime.
+ * failures. It reads the inline `onpaste` attribute and `data-block-paste`, and
+ * cannot detect paste-blocking added with `addEventListener` or later at runtime.
  *
  * @param form - The form to inspect
  * @returns Any barriers found
@@ -262,11 +406,24 @@ export interface AuthBarrier {
 export function auditAuthentication(form: HTMLFormElement): AuthBarrier[] {
   const barriers: AuthBarrier[] = [];
   const credentialInputs = Array.from(
-    form.querySelectorAll<HTMLInputElement>('input[type="password"], input[type="email"]'),
+    form.querySelectorAll<HTMLInputElement>(
+      [
+        'input[type="password"]',
+        'input[type="email"]',
+        'input[autocomplete~="username" i]',
+        'input[autocomplete~="current-password" i]',
+        'input[autocomplete~="new-password" i]',
+        'input[autocomplete~="one-time-code" i]',
+      ].join(','),
+    ),
   );
 
   for (const input of credentialInputs) {
-    if (input.getAttribute('onpaste') === 'return false' || input.dataset.blockPaste === 'true') {
+    const inlinePaste = input.getAttribute('onpaste') ?? '';
+    if (
+      /\breturn\s+false\b|\bpreventDefault\s*\(/.test(inlinePaste) ||
+      input.dataset.blockPaste === 'true'
+    ) {
       barriers.push({
         element: input,
         issue: 'paste-blocked',

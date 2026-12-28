@@ -20,7 +20,7 @@ meetsContrastThreshold('#595959', '#ffffff', 'AA', 'normal');
 findNearestPassingColor('#aaaaaa', '#ffffff');
 ```
 
-Colors must be three- or six-digit hexadecimal values. Invalid input throws instead of silently becoming black. A passing pair still needs browser review across actual states, transparency, images, and forced colors.
+Colors must be three- or six-digit hexadecimal values. Invalid input throws instead of silently becoming black. A passing pair still needs browser review across actual states, transparency, images, and forced colors. `findNearestPassingColor` throws a `RangeError` when neither black nor white reaches the requested threshold on the background, which can happen at AAA on a mid-tone background.
 
 ## Timing
 
@@ -30,9 +30,10 @@ import { assessTimeLimit } from '@accessibility-devkit/core';
 assessTimeLimit({ canDisable: true });
 assessTimeLimit({ adjustmentMultiplier: 10 });
 assessTimeLimit({ warningDurationMs: 20_000, extensionCount: 10 });
+assessTimeLimit({ limitMs: 24 * 60 * 60 * 1000 });
 ```
 
-The result is `passes`, `fails`, or `manual`. Essential and real-time exceptions remain manual because source values cannot establish their context.
+The result is `passes`, `fails`, or `manual`. A limit longer than 20 hours passes without any other alternative; pass its length as `limitMs`. Essential and real-time exceptions remain manual because source values cannot establish their context.
 
 ## Readability
 

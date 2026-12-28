@@ -105,12 +105,13 @@ export function safeScrollIntoView(
 ): void {
   element.scrollIntoView({
     ...options,
-    behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    // 'auto' defers to the page's CSS scroll-behavior, which may be smooth.
+    behavior: prefersReducedMotion() ? 'instant' : 'smooth',
   });
 }
 
 // ============================================================
-// Flash Safety (WCAG 2.3.1 Three Flashes)
+// Flash Safety (WCAG 2.3.1 Three Flashes or Below Threshold)
 // ============================================================
 
 /** The WCAG general flash threshold: content must not flash more than this many times per second. */
@@ -136,8 +137,9 @@ export interface FlashMeter {
 }
 
 /**
- * Meters flashes against the WCAG 2.3.1 threshold: call `record()` for each
- * light/dark transition your animation produces, and `onUnsafe` fires if more
+ * Meters flashes against the WCAG 2.3.1 threshold: call `record()` once per
+ * flash. A flash is a pair of opposing changes in brightness, so a light that
+ * turns on and off is one flash, not two. `onUnsafe` fires if more
  * than `maxFlashes` occur within any `windowMs` window. Use it to self-check a
  * blinking or strobing effect before shipping it.
  *
@@ -147,7 +149,7 @@ export interface FlashMeter {
  * @example
  * ```ts
  * const meter = createFlashMeter({ onUnsafe: () => stopAnimation() });
- * onEachFrameToggle(() => meter.record());
+ * onFlashStart(() => meter.record()); // once per on-and-off cycle
  * ```
  */
 export function createFlashMeter(options: FlashMeterOptions = {}): FlashMeter {

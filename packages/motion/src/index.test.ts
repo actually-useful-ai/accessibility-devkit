@@ -85,7 +85,7 @@ describe('reduced-motion preference', () => {
     el.scrollIntoView = vi.fn();
 
     safeScrollIntoView(el, { block: 'start' });
-    expect(el.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' });
+    expect(el.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
 
     stubReducedMotion(false);
     safeScrollIntoView(el);

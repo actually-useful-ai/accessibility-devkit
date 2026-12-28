@@ -41,6 +41,18 @@ class CoreTests(unittest.TestCase):
             "passes",
         )
 
+    def test_no_passing_color_raises_instead_of_returning_a_failing_one(self):
+        from accessibility_devkit.core import find_nearest_passing_color
+
+        with self.assertRaises(ValueError):
+            find_nearest_passing_color("#777777", "#777777", "AAA")
+        self.assertEqual(find_nearest_passing_color("#777777", "#777777", "AA"), "#050505")
+
+    def test_time_limit_longer_than_twenty_hours_is_exempt(self):
+        twenty_hours = 20 * 60 * 60 * 1000
+        self.assertEqual(assess_time_limit({"limitMs": twenty_hours + 1})["satisfiedBy"], "over-20-hours")
+        self.assertEqual(assess_time_limit({"limitMs": twenty_hours})["status"], "fails")
+
 
 if __name__ == "__main__":
     unittest.main()

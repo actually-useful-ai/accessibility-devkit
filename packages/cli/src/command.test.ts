@@ -70,4 +70,60 @@ describe('CLI command contract', () => {
     expect(report.schemaVersion).toBe('1.0.0');
     expect(report.producer.runtime).toBe('node');
   });
+
+  it('names the file for every located item when several files are scanned', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'a11y-merge-'));
+    const first = join(directory, 'first.html');
+    const second = join(directory, 'second.html');
+    writeFileSync(first, '<html lang="en"><main><img src="a.png"></main></html>');
+    writeFileSync(second, '<html lang="en"><main><img src="b.png"></main></html>');
+
+    const result = await executeCommand(['scan', first, second, '--format', 'json']);
+    const report = JSON.parse(result.stdout) as {
+      findings: Array<{ ruleId: string; location: { excerpt: string } }>;
+      manualChecks: Array<{ ruleId: string; location?: { excerpt: string } }>;
+    };
+    expect(report.findings.map(({ location }) => location.excerpt.split(': ')[0])).toEqual([
+      first,
+      second,
+    ]);
+    const located = report.manualChecks.filter(({ location }) => location);
+    expect(
+      located.every(({ location }) =>
+        [first, second].some((path) => location?.excerpt.startsWith(`${path}: `)),
+      ),
+    ).toBe(true);
+    const global = report.manualChecks.filter(({ location }) => !location);
+    expect(new Set(global.map(({ ruleId }) => ruleId)).size).toBe(global.length);
+  });
+
+  it('cites only the enhanced criterion when a pair meets the minimum', async () => {
+    const enhanced = await executeCommand([
+      'contrast',
+      '#767676',
+      '#ffffff',
+      '--level',
+      'AAA',
+      '--format',
+      'json',
+    ]);
+    expect(JSON.parse(enhanced.stdout).findings[0].wcag).toEqual(['1.4.6']);
+
+    const minimum = await executeCommand(['contrast', '#777777', '#ffffff', '--format', 'json']);
+    expect(JSON.parse(minimum.stdout).findings[0].wcag).toEqual(['1.4.3', '1.4.6']);
+  });
+
+  it('never shows a failing ratio as the threshold it misses', async () => {
+    // 4.4999:1, which rounds to 4.50 but does not pass.
+    const result = await executeCommand(['contrast', '#006ffb', '#ffffff', '--format', 'json']);
+    const [finding] = JSON.parse(result.stdout).findings as Array<{ message: string }>;
+    expect(finding.message).not.toMatch(/4\.50:1/);
+  });
+
+  it('passes a time limit longer than 20 hours', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'a11y-timing-'));
+    const path = join(directory, 'long.json');
+    writeFileSync(path, JSON.stringify({ limitMs: 20 * 60 * 60 * 1000 + 1 }));
+    expect((await executeCommand(['timing', path, '--format', 'json'])).exitCode).toBe(0);
+  });
 });

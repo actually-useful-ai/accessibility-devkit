@@ -75,9 +75,9 @@ export interface MediaFinding {
 
 /**
  * Inspects a subtree for the most common media accessibility problems: videos
- * without captions (1.2.2), media that autoplays audible sound (1.4.2), and
- * media exposing neither native controls nor autoplay (leaving no obvious way
- * to start it). Static markup only — it cannot judge caption quality or whether
+ * without captions (1.2.2), media that autoplays audible sound without native
+ * controls (1.4.2), and media exposing neither native controls nor autoplay
+ * (leaving no obvious way to start it, 2.1.1). Static markup only — it cannot judge caption quality or whether
  * a transcript exists elsewhere on the page.
  *
  * @param root - The subtree to inspect (defaults to `document.body`)
@@ -96,7 +96,8 @@ export function auditMedia(root: ParentNode = document.body): MediaFinding[] {
         detail: 'Video has no captions or subtitles track.',
       });
     }
-    if (isAutoplayingAudio(media)) {
+    // Native controls are a mechanism to pause or stop, which is what 1.4.2 asks for.
+    if (isAutoplayingAudio(media) && !media.controls) {
       findings.push({
         element: media,
         issue: 'autoplay-audio',
@@ -108,8 +109,11 @@ export function auditMedia(root: ParentNode = document.body): MediaFinding[] {
       findings.push({
         element: media,
         issue: 'missing-controls',
-        wcag: '1.4.2',
-        detail: 'Media has neither native controls nor autoplay; it may be unreachable.',
+        // 1.4.2 covers only audio that starts by itself. With nothing to start
+        // this media, the question is whether a keyboard-operable control exists.
+        wcag: '2.1.1',
+        detail:
+          'Media has neither native controls nor autoplay; confirm a keyboard-operable control starts it.',
       });
     }
   }
@@ -150,8 +154,9 @@ export function ensureAudioControl(media: HTMLMediaElement): AudioControl | null
   button.type = 'button';
 
   const sync = (): void => {
+    // The label names the action, so the button carries no aria-pressed: a
+    // toggle button's label must stay the same while its state changes.
     button.textContent = media.paused ? 'Play' : 'Pause';
-    button.setAttribute('aria-pressed', String(!media.paused));
   };
   const onClick = (): void => {
     if (media.paused) void media.play();

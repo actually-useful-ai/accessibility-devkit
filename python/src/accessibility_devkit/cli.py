@@ -1,6 +1,7 @@
 """Command-line interface matching @accessibility-devkit/cli."""
 
 import json
+import math
 import pathlib
 import sys
 
@@ -55,15 +56,29 @@ def _scan(positionals, options):
     reports = [scan_source(pathlib.Path(path).read_text(), target=path, profile=options["profile"]) for path in positionals]
     if len(reports) == 1:
         return reports[0]
-    findings = [finding for report in reports for finding in report["findings"]]
+
+    def with_path(entries, path):
+        # Every item that points at a place in a file also says which file.
+        located = []
+        for entry in entries:
+            location = entry.get("location")
+            if location:
+                excerpt = f"{path}: {location.get('excerpt') or ''}".strip()
+                entry = {**entry, "location": {**location, "excerpt": excerpt}}
+            located.append(entry)
+        return located
+
+    findings = [finding for path, report in zip(positionals, reports) for finding in with_path(report["findings"], path)]
     manual = []
-    seen = set()
-    for report in reports:
-        for check in report["manualChecks"]:
-            key = (check["ruleId"], json.dumps(check.get("location"), sort_keys=True))
-            if key not in seen:
-                seen.add(key)
-                manual.append(check)
+    seen_global = set()
+    for path, report in zip(positionals, reports):
+        for check in with_path(report["manualChecks"], path):
+            # Checks that apply to a whole page are listed once, not once per file.
+            if not check.get("location"):
+                if check["ruleId"] in seen_global:
+                    continue
+                seen_global.add(check["ruleId"])
+            manual.append(check)
     return create_report("file", ", ".join(positionals), findings, manual)
 
 
@@ -72,9 +87,13 @@ def _contrast(positionals, options):
         raise ValueError("contrast requires a foreground and background hex color.")
     foreground, background = positionals
     ratio = get_contrast_ratio(foreground, background)
+    # Round down, so a failing ratio is never shown as the threshold it misses.
+    shown = math.floor(ratio * 100) / 100
+    # A pair can miss the enhanced threshold (1.4.6) while meeting the minimum (1.4.3).
+    criteria = ["1.4.6"] if meets_contrast_threshold(foreground, background, "AA", options["text_size"]) else ["1.4.3", "1.4.6"]
     findings = []
     if not meets_contrast_threshold(foreground, background, options["level"], options["text_size"]):
-        findings.append(item("contrast-text", f"Contrast is {ratio:.2f}:1 and does not meet {options['level']} for {options['text_size']} text.", evidence="computed", wcag=["1.4.3", "1.4.6"], remediation="Change the foreground or background until the applicable contrast threshold is met.", verification="Measure the final computed colors in every rendered state."))
+        findings.append(item("contrast-text", f"Contrast is {shown:.2f}:1 and does not meet {options['level']} for {options['text_size']} text.", evidence="computed", wcag=criteria, remediation="Change the foreground or background until the applicable contrast threshold is met.", verification="Measure the final computed colors in every rendered state."))
     return create_report("colors", f"{foreground} on {background}", findings)
 
 
@@ -96,7 +115,7 @@ def _timing(positionals):
         raise ValueError("timing requires one policy JSON file.")
     path = positionals[0]
     assessment = assess_time_limit(json.loads(pathlib.Path(path).read_text()))
-    shared = dict(wcag=["2.2.1"], remediation="Allow disabling, at least ten-times adjustment, or a 20-second warning with at least ten extensions.", verification="Exercise the complete time-limit policy and any claimed exception in context.")
+    shared = dict(wcag=["2.2.1"], remediation="Allow disabling, at least ten-times adjustment, or a 20-second warning with at least ten extensions. A limit longer than 20 hours is exempt.", verification="Exercise the complete time-limit policy and any claimed exception in context.")
     findings = [item("timing-adjustable", assessment["reason"], evidence="computed", **shared)] if assessment["status"] == "fails" else []
     manual = [item("timing-adjustable", assessment["reason"], certainty="manual", severity="info", evidence="human", **shared)] if assessment["status"] == "manual" else []
     return create_report("policy", path, findings, manual)
@@ -125,7 +144,8 @@ def execute(args, stdin=""):
 
 
 def main():
-    stdin = "" if sys.stdin.isatty() else sys.stdin.read()
+    # Standard input is read only when a command asks for it with "-".
+    stdin = sys.stdin.read() if "-" in sys.argv[1:] and not sys.stdin.isatty() else ""
     code, stdout, stderr = execute(sys.argv[1:], stdin)
     if stdout:
         sys.stdout.write(stdout)

@@ -31,7 +31,7 @@ Start from the core review, then apply the priorities below. Test on real device
 | Need                              | Package                                | Key utilities                                               |
 | --------------------------------- | -------------------------------------- | ----------------------------------------------------------- |
 | Target size and spacing           | `@accessibility-devkit/motor`          | `meetsTargetSize`, `findUndersizedTargets`, `getTargetSize` |
-| Gesture and drag alternatives     | `@accessibility-devkit/motor`          | `makeKeyboardDraggable`, `makePointerCancellable`           |
+| Keyboard dragging, slide-off      | `@accessibility-devkit/motor`          | `makeKeyboardDraggable`, `makePointerCancellable`           |
 | Reflow, zoom, text spacing        | `@accessibility-devkit/accommodations` | `applyTextSpacingTest`, `meetsContrastThreshold`            |
 | Color-vision checks               | `@accessibility-devkit/accommodations` | `simulateColorVisionDeficiency`, `getContrastRatio`         |
 | Device motion and reduced motion  | `@accessibility-devkit/motion`         | `withReducedMotion`, `applyMotionPreference`                |

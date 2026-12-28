@@ -33,7 +33,8 @@ const scoped = await runAudit(document, {
 // eslint.config.js
 import { eslintConfig } from '@accessibility-devkit/audit';
 
-export default [eslintConfig];
+// Without `files`, ESLint checks only .js, .mjs and .cjs.
+export default [{ ...eslintConfig, files: ['**/*.{js,jsx}'] }];
 ```
 
 This is `eslint-plugin-jsx-a11y`'s maintained recommended flat configuration, including its own severities and future updates.

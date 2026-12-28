@@ -84,6 +84,7 @@ export function createAccessibilityServer(): McpServer {
       description:
         'Assess supplied time-limit settings using the deterministic WCAG timing alternatives. Exceptions need human review.',
       inputSchema: {
+        limitMs: z.number().nonnegative().optional(),
         canDisable: z.boolean().optional(),
         adjustmentMultiplier: z.number().nonnegative().optional(),
         warningDurationMs: z.number().nonnegative().optional(),

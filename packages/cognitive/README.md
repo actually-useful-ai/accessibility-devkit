@@ -12,7 +12,7 @@ The helpers reduce common barriers but cannot prove comprehension, recovery, or 
 
 ### createSessionTimeout
 
-Warns before a session expires and gives the person a way to extend it. Activity—or an explicit `extend()`—restarts the countdown. This helper alone does not establish WCAG 2.2.1 conformance.
+Warns before a session expires and gives the person a way to extend it. Activity—or an explicit `extend()`—restarts the countdown until the session expires; after that only `extend()` starts it again. It throws a `RangeError` if `warnMs` (60 seconds unless set) is not shorter than `idleMs` while `onWarn` is given, or if `idleMs` is longer than a browser timer can hold (about 24.8 days). This helper alone does not establish WCAG 2.2.1 conformance.
 
 ```ts
 import { createSessionTimeout } from '@accessibility-devkit/cognitive';
@@ -44,7 +44,7 @@ assessTimeLimit({ warningDurationMs: 20_000, extensionCount: 10 });
 
 ### createFieldMemory
 
-Remembers what a person typed and restores it, so information already provided in a process is not requested again. Password fields are never persisted.
+Remembers what a person entered and restores it, so information already provided in a process is not requested again. Checkboxes, radio buttons and selects are restored along with text. Secrets are never persisted: password fields (also after a "show password" control switches them to text), fields whose `autocomplete` marks a password, one-time code or payment card detail, and hidden and file inputs. Add `data-field-memory="off"` to any other field, or to an element around several, to keep it out of storage too.
 
 ```ts
 import { createFieldMemory } from '@accessibility-devkit/cognitive';
@@ -67,7 +67,7 @@ allowPaste(document.querySelector('#one-time-code')!);
 
 ### auditAuthentication
 
-Flags credential fields that block paste or lack an `autocomplete` attribute. A static heuristic — it surfaces things to review, not confirmed failures.
+Flags credential fields that block paste with an inline `onpaste` handler or lack an `autocomplete` attribute. A static heuristic — it surfaces things to review, not confirmed failures.
 
 ```ts
 import { auditAuthentication } from '@accessibility-devkit/cognitive';

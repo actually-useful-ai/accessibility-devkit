@@ -33,7 +33,7 @@ findAutoplayingAudio(document.body); // media that autoplays audible sound
 
 ### auditMedia
 
-Reports the most common media problems: videos without captions (1.2.2), media that autoplays audible sound (1.4.2), and media with neither controls nor autoplay.
+Reports the most common media problems: videos without captions (1.2.2), media that autoplays audible sound without native controls (1.4.2), and media with neither controls nor autoplay, which needs a keyboard-operable control of its own (2.1.1). The audit cannot tell how long a sound lasts; 1.4.2 applies only to audio that plays for more than three seconds.
 
 ```ts
 import { auditMedia } from '@accessibility-devkit/media';

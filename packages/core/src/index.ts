@@ -62,6 +62,7 @@ function rgbToHex(red: number, green: number, blue: number): string {
 /**
  * Find a nearby grayscale shift that passes the requested text contrast threshold.
  * This is a deterministic suggestion, not a substitute for reviewing the resulting palette.
+ * Throws a RangeError when neither black nor white reaches the threshold on the background.
  */
 export function findNearestPassingColor(
   foreground: string,
@@ -89,7 +90,7 @@ export function findNearestPassingColor(
     }
   }
 
-  return relativeLuminance(background) > 0.179 ? '#000000' : '#ffffff';
+  throw new RangeError(`No color reaches ${level} for ${textSize} text on ${background}.`);
 }
 
 function splitEnglishSentences(text: string): string[] {
@@ -182,6 +183,8 @@ export function exceedsFlashFrequencyLimit(flashesPerSecond: number): boolean {
 }
 
 export interface TimeLimitPolicy {
+  /** Length of the time limit in milliseconds. A limit longer than 20 hours is exempt. */
+  limitMs?: number;
   /** The person can disable the limit before encountering it. */
   canDisable?: boolean;
   /** Maximum available limit divided by the default limit. */
@@ -198,7 +201,7 @@ export interface TimeLimitPolicy {
 
 export interface TimeLimitAssessment {
   status: 'passes' | 'fails' | 'manual';
-  satisfiedBy: 'disabled' | 'adjustment' | 'extensions' | null;
+  satisfiedBy: 'over-20-hours' | 'disabled' | 'adjustment' | 'extensions' | null;
   reason: string;
 }
 
@@ -208,12 +211,22 @@ function validateOptionalNonNegative(value: number | undefined, label: string): 
   }
 }
 
+const TWENTY_HOURS_MS = 20 * 60 * 60 * 1000;
+
 /** Assess the deterministic alternatives in WCAG 2.2.1 Timing Adjustable. */
 export function assessTimeLimit(policy: TimeLimitPolicy): TimeLimitAssessment {
+  validateOptionalNonNegative(policy.limitMs, 'limitMs');
   validateOptionalNonNegative(policy.adjustmentMultiplier, 'adjustmentMultiplier');
   validateOptionalNonNegative(policy.warningDurationMs, 'warningDurationMs');
   validateOptionalNonNegative(policy.extensionCount, 'extensionCount');
 
+  if ((policy.limitMs ?? 0) > TWENTY_HOURS_MS) {
+    return {
+      status: 'passes',
+      satisfiedBy: 'over-20-hours',
+      reason: 'The time limit is longer than 20 hours.',
+    };
+  }
   if (policy.essential || policy.realTime) {
     return {
       status: 'manual',

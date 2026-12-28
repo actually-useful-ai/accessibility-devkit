@@ -81,3 +81,20 @@ describe('time-limit assessment', () => {
     expect(assessTimeLimit({ realTime: true })).toMatchObject({ status: 'manual' });
   });
 });
+
+describe('limits the helpers must not paper over', () => {
+  it('throws when no color can reach the threshold instead of returning one that fails', () => {
+    expect(() => findNearestPassingColor('#777777', '#777777', 'AAA')).toThrow(RangeError);
+    expect(findNearestPassingColor('#777777', '#777777', 'AA')).toBe('#050505');
+  });
+
+  it('exempts a time limit longer than 20 hours', () => {
+    const twentyHours = 20 * 60 * 60 * 1000;
+    expect(assessTimeLimit({ limitMs: twentyHours + 1 })).toMatchObject({
+      status: 'passes',
+      satisfiedBy: 'over-20-hours',
+    });
+    expect(assessTimeLimit({ limitMs: twentyHours })).toMatchObject({ status: 'fails' });
+    expect(() => assessTimeLimit({ limitMs: -1 })).toThrow(RangeError);
+  });
+});

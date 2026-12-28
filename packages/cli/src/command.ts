@@ -150,24 +150,26 @@ function output(value: AccessibilityReport, format: OutputFormat): string {
 }
 
 function mergeScans(reports: AccessibilityReport[], paths: string[]): AccessibilityReport {
-  const findings = reports.flatMap((entry, reportIndex) =>
-    entry.findings.map((finding) => ({
-      ...finding,
-      location: finding.location
+  // Every item that points at a place in a file also says which file.
+  const withPath = (items: ReportItem[], reportIndex: number): ReportItem[] =>
+    items.map((entry) => ({
+      ...entry,
+      location: entry.location
         ? {
-            ...finding.location,
-            excerpt: `${paths[reportIndex]}: ${finding.location.excerpt ?? ''}`.trim(),
+            ...entry.location,
+            excerpt: `${paths[reportIndex]}: ${entry.location.excerpt ?? ''}`.trim(),
           }
         : null,
-    })),
-  );
-  const seenManual = new Set<string>();
+    }));
+  const findings = reports.flatMap((entry, index) => withPath(entry.findings, index));
+  // Checks that apply to a whole page are listed once, not once per file.
+  const seenGlobal = new Set<string>();
   const manualChecks = reports
-    .flatMap((entry) => entry.manualChecks)
+    .flatMap((entry, index) => withPath(entry.manualChecks, index))
     .filter((check) => {
-      const key = `${check.ruleId}:${check.location?.line ?? 'global'}:${check.location?.excerpt ?? ''}`;
-      if (seenManual.has(key)) return false;
-      seenManual.add(key);
+      if (check.location) return true;
+      if (seenGlobal.has(check.ruleId)) return false;
+      seenGlobal.add(check.ruleId);
       return true;
     });
   return report('node', { kind: 'file', value: paths.join(', ') }, findings, manualChecks);
@@ -191,13 +193,18 @@ function contrastCommand(positionals: string[], options: ParsedArguments): Acces
   const [foreground, background] = positionals;
   const ratio = getContrastRatio(foreground, background);
   const passes = meetsContrastThreshold(foreground, background, options.level, options.textSize);
+  // Round down, so a failing ratio is never shown as the threshold it misses.
+  const shown = (Math.floor(ratio * 100) / 100).toFixed(2);
   const findings = passes
     ? []
     : [
         makeItem({
           ruleId: 'contrast-text',
-          message: `Contrast is ${ratio.toFixed(2)}:1 and does not meet ${options.level} for ${options.textSize} text.`,
-          wcag: ['1.4.3', '1.4.6'],
+          message: `Contrast is ${shown}:1 and does not meet ${options.level} for ${options.textSize} text.`,
+          // A pair can miss the enhanced threshold (1.4.6) while meeting the minimum (1.4.3).
+          wcag: meetsContrastThreshold(foreground, background, 'AA', options.textSize)
+            ? ['1.4.6']
+            : ['1.4.3', '1.4.6'],
           remediation:
             'Change the foreground or background until the applicable contrast threshold is met.',
           verification: 'Measure the final computed colors in every rendered state.',
@@ -262,7 +269,7 @@ function timingCommand(positionals: string[]): AccessibilityReport {
     message: assessment.reason,
     wcag: ['2.2.1'],
     remediation:
-      'Allow disabling, at least ten-times adjustment, or a 20-second warning with at least ten extensions.',
+      'Allow disabling, at least ten-times adjustment, or a 20-second warning with at least ten extensions. A limit longer than 20 hours is exempt.',
     verification: 'Exercise the complete time-limit policy and any claimed exception in context.',
   };
   const findings = assessment.status === 'fails' ? [makeItem(shared)] : [];

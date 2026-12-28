@@ -106,4 +106,24 @@ describe('readable typography', () => {
     expect(el.style.lineHeight).toBe('1');
     expect(paragraphs[0].style.marginBlockEnd).toBe('');
   });
+
+  it('overrides spacing an author set on elements inside, and restores it exactly', () => {
+    const el = document.createElement('article');
+    el.innerHTML =
+      '<p style="line-height: 1; letter-spacing: 0 !important">Tight</p><span>Plain</span>';
+    document.body.appendChild(el);
+    const [paragraph, span] = Array.from(el.children) as HTMLElement[];
+    const before = paragraph.getAttribute('style');
+
+    const restore = applyTextSpacingTest(el);
+    expect(paragraph.style.lineHeight).toBe('1.5');
+    expect(paragraph.style.letterSpacing).toBe('0.12em');
+    expect(paragraph.style.getPropertyPriority('letter-spacing')).toBe('important');
+    expect(span.style.wordSpacing).toBe('0.16em');
+
+    restore();
+    expect(paragraph.getAttribute('style')).toBe(before);
+    expect(span.hasAttribute('style')).toBe(false);
+    expect(el.hasAttribute('style')).toBe(false);
+  });
 });

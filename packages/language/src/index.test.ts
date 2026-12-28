@@ -67,6 +67,43 @@ describe('plain-language flags', () => {
 });
 
 describe('abbreviation annotation', () => {
+  it('annotates several terms in the same text', () => {
+    document.body.innerHTML = '<p>WCAG and ARIA and HTML.</p>';
+    const count = annotateAbbreviations(document.body, {
+      HTML: 'HyperText Markup Language',
+      WCAG: 'Web Content Accessibility Guidelines',
+      ARIA: 'Accessible Rich Internet Applications',
+    });
+    expect(count).toBe(3);
+    expect(Array.from(document.querySelectorAll('abbr'), (el) => el.textContent)).toEqual([
+      'WCAG',
+      'ARIA',
+      'HTML',
+    ]);
+    expect(document.body.textContent).toBe('WCAG and ARIA and HTML.');
+  });
+
+  it('matches a term that ends in a full stop, and only as a whole word', () => {
+    document.body.innerHTML =
+      '<p>Made in the U.S. and sold as XU.S. elsewhere. HTMLish is not HTML</p>';
+    const count = annotateAbbreviations(document.body, {
+      'U.S.': 'United States',
+      HTML: 'HyperText Markup Language',
+    });
+    expect(count).toBe(2);
+    const [first, second] = Array.from(document.querySelectorAll('abbr'));
+    expect(first.previousSibling?.textContent).toBe('Made in the ');
+    expect(second.previousSibling?.textContent).toMatch(/is not $/);
+  });
+
+  it('leaves style, script and textarea content alone', () => {
+    document.body.innerHTML =
+      '<style>.CSS { color: red }</style><script>var CSS = 1;</script><textarea>CSS</textarea><p>CSS</p>';
+    expect(annotateAbbreviations(document.body, { CSS: 'Cascading Style Sheets' })).toBe(1);
+    expect(document.querySelector('abbr')?.parentElement?.tagName).toBe('P');
+    expect(document.querySelector('style')?.textContent).toBe('.CSS { color: red }');
+  });
+
   it('wraps the first occurrence and leaves existing abbr elements alone', () => {
     document.body.innerHTML = '<p>WCAG covers this. WCAG again. <abbr>WCAG</abbr></p>';
 

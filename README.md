@@ -223,6 +223,22 @@ v1.1 makes a clean pre-registry API break so names describe what the code can pr
 
 Invalid colors now throw instead of becoming black. Dwell and repeat intervals are explicit. English readability results identify their method. `createSessionTimeout` remains an implementation helper; use `assessTimeLimit` for policy boundaries.
 
+## Changes after 1.1.2
+
+These fixes change behavior that existing code may rely on:
+
+| Area                      | Before                                             | Now                                                                                             |
+| ------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `createSessionTimeout`    | Accepted any numbers                               | Throws `RangeError` when the warning could never fire or the delay exceeds the browser's limit  |
+| `findNearestPassingColor` | Returned black or white even when both failed      | Throws `RangeError` (`ValueError` in Python) when no color passes                               |
+| `createFieldMemory`       | Stored every field it found                        | Skips passwords, one-time codes, card details, hidden and file inputs; restores choices as well |
+| `AccessibleMenu`          | Stayed open after an item was chosen               | Closes on choice and on Tab; an outside click no longer pulls focus back to the trigger         |
+| `duplicate-id` finding    | Always an error                                    | Error under 1.3.1 and 4.1.2 only when the `id` is referenced; otherwise an advisory warning     |
+| `auditMedia`              | Reported autoplay audio that has native controls   | Does not; media with no controls and no autoplay is reported under 2.1.1                        |
+| `applyTextSpacingTest`    | Set spacing on the container                       | Sets it on every element inside, over author values, and restores each one                      |
+| Scan of several files     | Merged items that shared a rule                    | Keeps every located item and starts its excerpt with the file path                              |
+| CLI standard input        | Always read, so a command could wait on a terminal | Read only when `-` is given                                                                     |
+
 ## Repository map
 
 | Path                                                                                   | Contents                                                                                |

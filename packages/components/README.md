@@ -43,6 +43,8 @@ const { destroy } = createRovingTabindex(document.getElementById('toolbar')!, '[
 destroy();
 ```
 
+The tab stop starts on the selected or checked item, or else the first item that is not disabled, and follows focus after a click. Natively disabled items are skipped; items with `aria-disabled="true"` stay reachable. Left and Right swap on right-to-left pages. `aria-orientation` on the container limits the arrows to one axis, and a `role="tablist"` without it is treated as horizontal so Up and Down still scroll. Keys pressed with Ctrl, Alt or Meta are left to the browser. `destroy()` puts back each item's original `tabindex`.
+
 ### announceToScreenReader
 
 Posts a message to an ARIA live region. Use `'polite'` for non-urgent status updates and `'assertive'` for errors that need immediate attention.
@@ -54,7 +56,7 @@ announceToScreenReader('3 results found');
 announceToScreenReader('Session expired. Please sign in again.', 'assertive');
 ```
 
-The first call creates the live region; later calls reuse it.
+The first call creates the live region; later calls reuse it, and make a new one if the page has removed it. Messages sent in the same frame are announced together, so the second does not replace the first.
 
 ### createSkipLink
 
@@ -84,7 +86,7 @@ const dialog = new AccessibleDialog(document.getElementById('confirm-dialog')!, 
 document.getElementById('open-btn')!.addEventListener('click', () => dialog.open());
 ```
 
-The constructor sets `aria-modal="true"` and `role="dialog"` if not already present, and hides the element until `open()` is called.
+The constructor sets `aria-modal="true"` and `role="dialog"` if not already present, and hides the element until `open()` is called. A `<dialog>` element is shown with `showModal()`. A dialog with nothing focusable inside takes focus itself. When dialogs are stacked, Escape closes only the one opened last; with `closeOnEscape: false`, Escape leaves the dialog open and focus inside it.
 
 ### AccessibleMenu
 
@@ -103,7 +105,7 @@ const menu = new AccessibleMenu(
 menu.destroy();
 ```
 
-The trigger automatically receives `aria-haspopup="true"` and `aria-expanded` is toggled on open/close.
+The trigger automatically receives `aria-haspopup="true"` and `aria-expanded` is toggled on open/close. Choosing an item closes the menu and returns focus to the trigger. Tab closes the menu and moves on from the trigger. A click elsewhere closes the menu and leaves focus where the click put it.
 
 ## License
 
