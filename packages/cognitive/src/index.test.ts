@@ -85,7 +85,138 @@ describe('session timeout', () => {
   });
 });
 
+describe('session timeout limits', () => {
+  it('refuses settings that could never give the warning', () => {
+    const start = (idleMs: number, warnMs?: number) => () =>
+      createSessionTimeout({ idleMs, warnMs, onWarn: vi.fn(), onExpire: vi.fn() }).stop();
+
+    expect(start(30_000)).toThrow(RangeError); // the default warning is 60 seconds
+    expect(start(30_000, 30_000)).toThrow(RangeError);
+    expect(start(30_000, 10_000)).not.toThrow();
+    // Without onWarn there is no warning to lose.
+    expect(() => createSessionTimeout({ idleMs: 30_000, onExpire: vi.fn() }).stop()).not.toThrow();
+  });
+
+  it('refuses an idle time longer than a timer can hold instead of expiring at once', () => {
+    const thirtyDays = 30 * 24 * 60 * 60 * 1000;
+    expect(() => createSessionTimeout({ idleMs: thirtyDays, onExpire: vi.fn() })).toThrow(
+      RangeError,
+    );
+    expect(() => createSessionTimeout({ idleMs: 0, onExpire: vi.fn() })).toThrow(RangeError);
+    expect(() => createSessionTimeout({ idleMs: Number.NaN, onExpire: vi.fn() })).toThrow(
+      RangeError,
+    );
+  });
+
+  it('expires once: later activity does not start a new countdown, extend() does', () => {
+    vi.useFakeTimers();
+    const onExpire = vi.fn();
+    const session = createSessionTimeout({
+      idleMs: 1000,
+      onExpire,
+      activityEvents: ['keydown'],
+    });
+
+    vi.advanceTimersByTime(1000);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+
+    document.dispatchEvent(new Event('keydown'));
+    vi.advanceTimersByTime(5000);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+
+    session.extend();
+    vi.advanceTimersByTime(1000);
+    expect(onExpire).toHaveBeenCalledTimes(2);
+    session.stop();
+  });
+});
+
 describe('field memory (redundant entry)', () => {
+  it('never stores passwords, one-time codes, card details or hidden values', () => {
+    const store = memoryStore();
+    document.body.innerHTML = `
+      <form id="pay">
+        <input name="name" value="Ada" />
+        <input name="password" type="password" value="hunter2" />
+        <input name="code" autocomplete="one-time-code" value="123456" />
+        <input name="card" autocomplete="section-pay CC-Number" value="4111111111111111" />
+        <input name="cvc" autocomplete="cc-csc" value="999" />
+        <input name="next" autocomplete="new-password" value="correct horse" />
+        <input name="token" type="hidden" value="csrf-abc" />
+      </form>
+    `;
+    const form = document.querySelector('form')!;
+    const memory = createFieldMemory(form, { storageKey: 'pay', storage: store });
+
+    // A "show password" control switches the field to text.
+    form.querySelector<HTMLInputElement>('[name="password"]')!.type = 'text';
+    memory.save();
+
+    expect(JSON.parse(store.getItem('pay')!)).toEqual({ name: 'Ada' });
+  });
+
+  it('restores the other fields when the form has a file input', () => {
+    const store = memoryStore();
+    store.setItem('f', JSON.stringify({ upload: 'C:\\fakepath\\a.txt', name: 'Ada' }));
+    document.body.innerHTML = `<form><input type="file" name="upload" /><input name="name" /></form>`;
+    const form = document.querySelector('form')!;
+
+    expect(() => createFieldMemory(form, { storageKey: 'f', storage: store })).not.toThrow();
+    expect(form.querySelector<HTMLInputElement>('[name="name"]')!.value).toBe('Ada');
+  });
+
+  it('saves and restores checkboxes, radio buttons and selects', () => {
+    const store = memoryStore();
+    const markup = `
+      <form>
+        <input type="checkbox" name="news" value="yes" />
+        <input type="checkbox" name="topic" value="a" />
+        <input type="checkbox" name="topic" value="b" checked />
+        <input type="radio" name="plan" value="free" checked />
+        <input type="radio" name="plan" value="pro" />
+        <select name="country"><option value="US">US</option><option value="CA">CA</option></select>
+        <select name="tags" multiple>
+          <option value="x">x</option><option value="y">y</option><option value="z">z</option>
+        </select>
+      </form>
+    `;
+    document.body.innerHTML = markup;
+    let form = document.querySelector('form')!;
+    const get = <T extends Element>(selector: string): T => form.querySelector<T>(selector)!;
+    const memory = createFieldMemory(form, { storageKey: 'c', storage: store });
+
+    get<HTMLInputElement>('[name="news"]').checked = true;
+    get<HTMLInputElement>('[name="topic"][value="a"]').checked = true;
+    get<HTMLInputElement>('[name="topic"][value="b"]').checked = false;
+    get<HTMLInputElement>('[name="plan"][value="pro"]').checked = true;
+    get<HTMLSelectElement>('[name="country"]').value = 'CA';
+    get<HTMLOptionElement>('[name="tags"] [value="x"]').selected = true;
+    get<HTMLOptionElement>('[name="tags"] [value="z"]').selected = true;
+    form.dispatchEvent(new Event('change', { bubbles: true }));
+    memory.stop();
+
+    expect(JSON.parse(store.getItem('c')!)).toEqual({
+      news: ['yes'],
+      topic: ['a'],
+      plan: 'pro',
+      country: 'CA',
+      tags: ['x', 'z'],
+    });
+
+    // A reload gives the form its defaults back.
+    document.body.innerHTML = markup;
+    form = document.querySelector('form')!;
+    createFieldMemory(form, { storageKey: 'c', storage: store });
+
+    expect(get<HTMLInputElement>('[name="news"]').checked).toBe(true);
+    expect(get<HTMLInputElement>('[name="topic"][value="a"]').checked).toBe(true);
+    expect(get<HTMLInputElement>('[name="topic"][value="b"]').checked).toBe(false);
+    expect(get<HTMLInputElement>('[name="plan"][value="pro"]').checked).toBe(true);
+    expect(get<HTMLSelectElement>('[name="country"]').value).toBe('CA');
+    const tags = get<HTMLSelectElement>('[name="tags"]');
+    expect(Array.from(tags.selectedOptions, (option) => option.value)).toEqual(['x', 'z']);
+  });
+
   it('restores previously entered values and skips password fields', () => {
     const store = memoryStore();
     store.setItem('checkout', JSON.stringify({ email: 'a@b.co', secret: 'leaked' }));
@@ -148,6 +279,26 @@ describe('accessible authentication', () => {
     const issues = barriers.map((b) => b.issue).sort();
 
     expect(issues).toEqual(['autocomplete-missing', 'paste-blocked']);
+  });
+});
+
+describe('paste blocking', () => {
+  it('recognises the common inline ways of blocking paste', () => {
+    document.body.innerHTML = `
+      <form>
+        <input id="a" type="password" autocomplete="current-password" onpaste="return false;" />
+        <input id="b" type="password" autocomplete="new-password" onpaste="event.preventDefault()" />
+        <input id="c" autocomplete="one-time-code" onpaste="return false" />
+        <input id="d" type="password" autocomplete="current-password" onpaste="track(event)" />
+      </form>
+    `;
+    const barriers = auditAuthentication(document.querySelector('form')!);
+
+    expect(barriers.map((b) => `${b.element.id}:${b.issue}`)).toEqual([
+      'a:paste-blocked',
+      'b:paste-blocked',
+      'c:paste-blocked',
+    ]);
   });
 });
 
