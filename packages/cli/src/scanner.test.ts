@@ -272,11 +272,23 @@ describe('locations', () => {
     ]);
   });
 
-  it('scans a page with tens of thousands of tags quickly', () => {
-    const source = `<html lang="en"><title>Page</title>${'<p><img src="x.png" alt="x"></p>\n'.repeat(40000)}</html>`;
-    const started = performance.now();
-    expect(scanSource(source, { target: 'page.html' }).findings).toEqual([]);
-    expect(performance.now() - started).toBeLessThan(2000);
+  it('scans a page with tens of thousands of tags in time that grows with its size', () => {
+    const page = (rows: number): string =>
+      `<html lang="en"><title>Page</title>${'<p><img src="x.png" alt="x"></p>\n'.repeat(rows)}</html>`;
+    const time = (source: string): number => {
+      const started = performance.now();
+      expect(scanSource(source, { target: 'page.html' }).findings).toEqual([]);
+      return performance.now() - started;
+    };
+    const small = page(10_000);
+    const large = page(40_000);
+    time(small); // warm up
+    const base = Math.min(time(small), time(small));
+    const scaled = Math.min(time(large), time(large));
+    // Four times the page should cost about four times as long. Counting
+    // newlines per tag, as the scanner once did, costs sixteen times. A fixed
+    // time limit would depend on how busy the machine is.
+    expect(scaled).toBeLessThan(base * 9 + 50);
   });
 });
 
