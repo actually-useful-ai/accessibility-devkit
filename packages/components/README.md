@@ -88,7 +88,7 @@ const dialog = new AccessibleDialog(document.getElementById('confirm-dialog')!, 
 document.getElementById('open-btn')!.addEventListener('click', () => dialog.open());
 ```
 
-The constructor sets `aria-modal="true"` and `role="dialog"` if not already present, and hides the element until `open()` is called. A `<dialog>` element is shown with `showModal()`. A dialog with nothing focusable inside takes focus itself. When dialogs are stacked, Escape closes only the one opened last; with `closeOnEscape: false`, Escape leaves the dialog open and focus inside it.
+The constructor sets `aria-modal="true"` and `role="dialog"` if not already present, and hides the element until `open()` is called. A `<dialog>` element is shown with `showModal()`. A dialog with nothing focusable inside takes focus itself. Prefer a real `<dialog>`: the browser then makes the rest of the page inert. For any other element, `open()` sets `inert` on everything outside the dialog and `close()` removes it, so a pointer or switch cannot reach the page behind; put the dialog outside any container that must stay usable. `destroy()` on an open dialog closes it first. When dialogs are stacked, Escape closes only the one opened last; with `closeOnEscape: false`, Escape leaves the dialog open and focus inside it.
 
 ### AccessibleMenu
 

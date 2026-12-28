@@ -473,3 +473,45 @@ describe('review fixes', () => {
     dialog.destroy();
   });
 });
+
+describe('dialog and radio fixes', () => {
+  it('makes the page behind a custom dialog inert while it is open', () => {
+    document.body.innerHTML =
+      '<header id="top"><button>Menu</button></header><main><div id="d"><button data-dialog-close>Close</button></div><p id="beside">Text</p></main>';
+    const dialog = new AccessibleDialog(document.getElementById('d')!);
+    dialog.open();
+    expect(document.getElementById('top')!.hasAttribute('inert')).toBe(true);
+    expect(document.getElementById('beside')!.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('main')!.hasAttribute('inert')).toBe(false);
+    dialog.close();
+    expect(document.querySelectorAll('[inert]').length).toBe(0);
+    dialog.destroy();
+  });
+
+  it('leaves alone anything that was inert already, and restores on destroy', () => {
+    document.body.innerHTML = '<aside id="a" inert></aside><div id="d"></div><p id="p"></p>';
+    const dialog = new AccessibleDialog(document.getElementById('d')!);
+    dialog.open();
+    dialog.destroy();
+    expect(document.getElementById('a')!.hasAttribute('inert')).toBe(true);
+    expect(document.getElementById('p')!.hasAttribute('inert')).toBe(false);
+  });
+
+  it('leaves arrow keys on radio buttons to the browser', () => {
+    document.body.innerHTML =
+      '<div id="g"><input type="radio" name="n" id="r1" checked><input type="radio" name="n" id="r2"></div>';
+    const group = document.getElementById('g')!;
+    const { destroy } = createRovingTabindex(group, 'input');
+    const first = document.getElementById('r1') as HTMLInputElement;
+    first.focus();
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowDown',
+      bubbles: true,
+      cancelable: true,
+    });
+    first.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(first);
+    destroy();
+  });
+});

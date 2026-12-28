@@ -150,6 +150,15 @@ export function createRovingTabindex(
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const current = document.activeElement as HTMLElement;
     if (!getItems().includes(current)) return;
+    // The browser already moves between radio buttons of one name with the
+    // arrow keys and checks the one it lands on. Taking the key over would
+    // move focus and leave the old one checked.
+    if (
+      current instanceof HTMLInputElement &&
+      current.type === 'radio' &&
+      e.key.startsWith('Arrow')
+    )
+      return;
     const items = getItems().filter((item) => item === current || canFocus(item));
     const index = items.indexOf(current);
     const along = axis();
@@ -402,6 +411,8 @@ export class AccessibleDialog {
   private opts: Required<DialogOptions>;
   private closeButton: Element | null = null;
   private addedTabindex = false;
+  /** Elements this dialog made inert while open, to put back on close. */
+  private madeInert: Element[] = [];
   private onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || !this.isOpen()) return;
     if (handledEscapes.has(event)) return;
@@ -467,6 +478,31 @@ export class AccessibleDialog {
     AccessibleDialog.openDialogs = AccessibleDialog.openDialogs.filter((item) => item !== this);
   }
 
+  /**
+   * `aria-modal` hides the page from screen readers but does not stop a
+   * pointer or a switch from reaching it. A `<dialog>` opened with
+   * `showModal()` gets that from the browser; any other element needs the
+   * rest of the page made inert, which is every sibling of the dialog and of
+   * each of its ancestors.
+   */
+  private setBackgroundInert(): void {
+    for (let node: Element | null = this.element; node && node !== document.body;) {
+      const parent: Element | null = node.parentElement;
+      for (const sibling of Array.from(parent?.children ?? [])) {
+        if (sibling === node || sibling.hasAttribute('inert')) continue;
+        if (['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE'].includes(sibling.tagName)) continue;
+        sibling.setAttribute('inert', '');
+        this.madeInert.push(sibling);
+      }
+      node = parent;
+    }
+  }
+
+  private restoreBackground(): void {
+    for (const element of this.madeInert) element.removeAttribute('inert');
+    this.madeInert = [];
+  }
+
   /** Returns true if the dialog is currently visible. */
   isOpen(): boolean {
     return !this.element.hidden && this.element.getAttribute('aria-hidden') !== 'true';
@@ -485,6 +521,7 @@ export class AccessibleDialog {
         native.setAttribute('open', '');
       }
     }
+    if (!native && this.madeInert.length === 0) this.setBackgroundInert();
     this.untrack();
     AccessibleDialog.openDialogs.push(this);
     this.trap.activate();
@@ -501,6 +538,8 @@ export class AccessibleDialog {
       if (typeof native.close === 'function') native.close();
       else native.removeAttribute('open');
     }
+    // Before focus goes back: the trigger is in the part that was inert.
+    this.restoreBackground();
     this.trap.deactivate();
     this.opts.onClose();
   }
@@ -516,6 +555,13 @@ export class AccessibleDialog {
     this.element.removeEventListener('cancel', this.onNativeCancel);
     this.element.removeEventListener('close', this.onNativeClose);
     this.untrack();
+    // A <dialog> left open would keep the page behind it blocked for good.
+    const native = this.native();
+    if (native?.hasAttribute('open')) {
+      if (typeof native.close === 'function') native.close();
+      else native.removeAttribute('open');
+    }
+    this.restoreBackground();
     this.trap.deactivate();
     if (this.addedTabindex) this.element.removeAttribute('tabindex');
   }
