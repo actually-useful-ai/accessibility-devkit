@@ -227,20 +227,25 @@ Invalid colors now throw instead of becoming black. Dwell and repeat intervals a
 
 These fixes change behavior that existing code may rely on:
 
-| Area                      | Before                                             | Now                                                                                             |
-| ------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `createSessionTimeout`    | Accepted any numbers                               | Throws `RangeError` when the warning could never fire or the delay exceeds the browser's limit  |
-| `findNearestPassingColor` | Returned black or white even when both failed      | Throws `RangeError` (`ValueError` in Python) when no color passes                               |
-| `createFieldMemory`       | Stored every field it found                        | Skips passwords, one-time codes, card details, hidden and file inputs; restores choices as well |
-| `AccessibleMenu`          | Stayed open after an item was chosen               | Closes on choice and on Tab; an outside click no longer pulls focus back to the trigger         |
-| `duplicate-id` finding    | Always an error                                    | Error under 1.3.1 and 4.1.2 only when the `id` is referenced; otherwise an advisory warning     |
-| `auditMedia`              | Reported autoplay audio that has native controls   | Does not; media with no controls and no autoplay is reported under 2.1.1                        |
-| `applyTextSpacingTest`    | Set spacing on the container                       | Sets it on every element inside, over author values, and restores each one                      |
-| Scan of several files     | Merged items that shared a rule                    | Keeps every located item and starts its excerpt with the file path                              |
-| Scan of a whole page      | No title, button, frame, zoom, or role rules       | Reports them, so a page that passed may now fail; `--fragment` skips the whole-document rules   |
-| `linkTranscript`          | Set `aria-describedby`, read as one flat string    | Sets `aria-details`; `addTranscriptLink` adds a visible link                                    |
-| `announceToScreenReader`  | Live region always in `body`                       | Moves into an open modal dialog, where it can be heard                                          |
-| CLI standard input        | Always read, so a command could wait on a terminal | Read only when `-` is given                                                                     |
+| Area                            | Before                                                                        | Now                                                                                             |
+| ------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `createSessionTimeout`          | Accepted any numbers                                                          | Throws `RangeError` when the warning could never fire or the delay exceeds the browser's limit  |
+| `findNearestPassingColor`       | Returned black or white even when both failed                                 | Throws `RangeError` (`ValueError` in Python) when no color passes                               |
+| `createFieldMemory`             | Stored every field it found                                                   | Skips passwords, one-time codes, card details, hidden and file inputs; restores choices as well |
+| `AccessibleMenu`                | Stayed open after an item was chosen                                          | Closes on choice and on Tab; an outside click no longer pulls focus back to the trigger         |
+| `duplicate-id` finding          | Always an error                                                               | Error under 1.3.1 and 4.1.2 only when the `id` is referenced; otherwise an advisory warning     |
+| `auditMedia`                    | Reported autoplay audio that has native controls                              | Does not; media with no controls and no autoplay is reported under 2.1.1                        |
+| `applyTextSpacingTest`          | Set spacing on the container                                                  | Sets it on every element inside, over author values, and restores each one                      |
+| Scan of several files           | Merged items that shared a rule                                               | Keeps every located item and starts its excerpt with the file path                              |
+| Scan of a whole page            | No title, button, frame, zoom, or role rules                                  | Reports them, so a page that passed may now fail; `--fragment` skips the whole-document rules   |
+| `linkTranscript`                | Set `aria-describedby`, read as one flat string                               | Sets `aria-details`; `addTranscriptLink` adds a visible link                                    |
+| `announceToScreenReader`        | Live region always in `body`                                                  | Moves into an open modal dialog, where it can be heard                                          |
+| CLI standard input              | Always read, so a command could wait on a terminal                            | Read only when `-` is given                                                                     |
+| `simulateColorVisionDeficiency` | Applied to sRGB values; saturated colors too dark                             | Applied in linear light; simulated colors change                                                |
+| `AccessibleDialog`              | Left the page behind a non-`<dialog>` element reachable                       | Sets `inert` on the rest of the page while open                                                 |
+| Readability scores              | A sentence ending in a quote was merged with the next; `Dr.` ended a sentence | Both counted correctly, so scores for such text change                                          |
+| `assessTimeLimit`               | Treated any truthy flag as true                                               | Throws `TypeError` for a flag that is not `true` or `false`                                     |
+| Scanner and hidden content      | Checked content inside `hidden`; counted `aria-hidden` text as a name         | Skips hidden content; `aria-hidden` text and empty `aria-labelledby` targets name nothing       |
 
 ## Repository map
 
