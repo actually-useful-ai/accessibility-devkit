@@ -115,7 +115,16 @@ jobs:
           python-version: '3.11'
       - run: |
           version="${RELEASE_TAG#v}"
+          # A registry can take a minute to serve a version it has just accepted.
+          for attempt in $(seq 1 20); do
+            if npm view "@accessibility-devkit/cli@$version" version >/dev/null 2>&1; then break; fi
+            sleep 15
+          done
           npx --yes "@accessibility-devkit/cli@$version" contrast '#000000' '#ffffff'
+          for attempt in $(seq 1 20); do
+            if python -m pip download --no-deps --dest /tmp/wait "accessibility-devkit==$version" >/dev/null 2>&1; then break; fi
+            sleep 15
+          done
           python -m pip install "accessibility-devkit==$version"
           accessibility-devkit contrast '#000000' '#ffffff'
         env:
