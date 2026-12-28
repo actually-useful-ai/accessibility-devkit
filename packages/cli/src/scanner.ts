@@ -23,15 +23,33 @@ interface TagToken {
   location: SourceLocation;
 }
 
-function lineAt(source: string, index: number): number {
-  return source.slice(0, index).split('\n').length;
+// Line starts for the source being scanned, computed once. Counting newlines
+// from the top for every tag made a large page take seconds.
+let lineIndex: { source: string; starts: number[] } = { source: '', starts: [0] };
+
+function lineStartsOf(source: string): number[] {
+  if (lineIndex.source !== source) {
+    const starts = [0];
+    for (let at = source.indexOf('\n'); at >= 0; at = source.indexOf('\n', at + 1)) {
+      starts.push(at + 1);
+    }
+    lineIndex = { source, starts };
+  }
+  return lineIndex.starts;
 }
 
 function locationAt(source: string, index: number, excerpt: string): SourceLocation {
-  const lineStart = source.lastIndexOf('\n', index - 1) + 1;
+  const starts = lineStartsOf(source);
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (starts[middle] <= index) low = middle;
+    else high = middle - 1;
+  }
   return {
-    line: lineAt(source, index),
-    column: index - lineStart + 1,
+    line: low + 1,
+    column: index - starts[low] + 1,
     excerpt: excerpt.replace(/\s+/g, ' ').trim().slice(0, 160),
   };
 }

@@ -19,11 +19,29 @@ def _attributes(raw):
     return {match.group(1).lower(): next((value for value in match.groups()[1:] if value is not None), "") for match in ATTR_PATTERN.finditer(raw)}
 
 
+# Line starts for the source being scanned, computed once. Counting newlines
+# from the top for every tag made a large page take seconds.
+_line_index = {"source": "", "starts": [0]}
+
+
+def _line_starts(source):
+    if _line_index["source"] is not source:
+        starts = [0]
+        at = source.find("\n")
+        while at >= 0:
+            starts.append(at + 1)
+            at = source.find("\n", at + 1)
+        _line_index["source"] = source
+        _line_index["starts"] = starts
+    return _line_index["starts"]
+
+
 def _location(source, index, excerpt):
-    line_start = source.rfind("\n", 0, index) + 1
+    starts = _line_starts(source)
+    line = bisect.bisect_right(starts, index) - 1
     return {
-        "line": source.count("\n", 0, index) + 1,
-        "column": index - line_start + 1,
+        "line": line + 1,
+        "column": index - starts[line] + 1,
         "excerpt": re.sub(r"\s+", " ", excerpt).strip()[:160],
     }
 
