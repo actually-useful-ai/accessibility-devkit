@@ -116,7 +116,8 @@ export function createRovingTabindex(
   }
 
   function canFocus(item: HTMLElement): boolean {
-    return !item.matches(':disabled');
+    // A hidden or inert item cannot take focus, so it must not hold the tab stop.
+    return !item.matches(':disabled') && !item.closest('[hidden], [inert]');
   }
 
   function setTabStop(stop: HTMLElement | undefined): void {
@@ -205,6 +206,9 @@ export function createRovingTabindex(
 // ============================================================
 // Screen Reader Announcements
 // ============================================================
+
+/** Escape presses a menu or dialog has already acted on, so one press closes one thing. */
+const handledEscapes = new WeakSet<Event>();
 
 let _liveRegion: HTMLElement | null = null;
 let _pendingMessages: string[] = [];
@@ -392,7 +396,6 @@ export class AccessibleDialog {
   /** Open dialogs, oldest first. Only the last one answers Escape. */
   private static openDialogs: AccessibleDialog[] = [];
   /** Escape presses a dialog has already acted on, so one press closes one dialog. */
-  private static handledEscapes = new WeakSet<Event>();
 
   private element: HTMLElement;
   private trap: FocusTrap;
@@ -401,10 +404,10 @@ export class AccessibleDialog {
   private addedTabindex = false;
   private onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || !this.isOpen()) return;
-    if (AccessibleDialog.handledEscapes.has(event)) return;
+    if (handledEscapes.has(event)) return;
     const open = AccessibleDialog.openDialogs;
     if (open.length > 0 && open[open.length - 1] !== this) return;
-    AccessibleDialog.handledEscapes.add(event);
+    handledEscapes.add(event);
     this.close();
   };
   private onCloseClick = (): void => this.close();
@@ -551,6 +554,8 @@ export class AccessibleMenu {
   private onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (!this.isOpen()) return;
     if (event.key === 'Escape') {
+      if (handledEscapes.has(event)) return;
+      handledEscapes.add(event);
       this.close();
     } else if (event.key === 'Tab') {
       // With focus back on the trigger, the browser tabs onward from there.
@@ -573,13 +578,27 @@ export class AccessibleMenu {
   private onMenuClick = (event: MouseEvent): void => {
     const item = this.itemFor(event.target);
     if (!item || !this.isOpen()) return;
-    if (item.getAttribute('aria-disabled') === 'true' || item.hasAttribute('aria-haspopup')) return;
+    const popup = item.getAttribute('aria-haspopup');
+    if (item.getAttribute('aria-disabled') === 'true' || (popup !== null && popup !== 'false')) {
+      return;
+    }
     this.close();
   };
   private onMenuKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && this.isOpen() && !handledEscapes.has(event)) {
+      // Seen here before any dialog around the menu sees it at the document.
+      handledEscapes.add(event);
+      this.close();
+      return;
+    }
     if (event.key !== 'Enter' && event.key !== ' ') return;
     const item = this.itemFor(event.target);
     if (!item) return;
+    if (item.getAttribute('aria-disabled') === 'true') {
+      // A disabled item can hold focus but must not act.
+      event.preventDefault();
+      return;
+    }
     // Buttons, and links on Enter, already turn the key into a click.
     const browserClicks =
       item instanceof HTMLButtonElement ||

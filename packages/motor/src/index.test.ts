@@ -220,3 +220,32 @@ describe('tremor tolerance', () => {
     expect(onActivate).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('review fixes', () => {
+  it('leaves arrow keys alone when they come from a field inside the handle', () => {
+    document.body.innerHTML = '<div id="handle"><input id="field"></div>';
+    const handle = document.getElementById('handle')!;
+    const onMove = vi.fn();
+    const stop = makeKeyboardDraggable(handle, { onMove });
+
+    const fromField = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      bubbles: true,
+      cancelable: true,
+    });
+    document.getElementById('field')!.dispatchEvent(fromField);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(fromField.defaultPrevented).toBe(false);
+
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(onMove).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('refuses a dwell delay longer than a timer can hold', () => {
+    const element = document.createElement('button');
+    expect(() =>
+      createDwellActivation(element, { delayMs: 2_147_483_648, onActivate: vi.fn() }),
+    ).toThrow(RangeError);
+  });
+});

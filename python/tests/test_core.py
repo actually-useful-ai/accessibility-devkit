@@ -48,6 +48,11 @@ class CoreTests(unittest.TestCase):
             find_nearest_passing_color("#777777", "#777777", "AAA")
         self.assertEqual(find_nearest_passing_color("#777777", "#777777", "AA"), "#050505")
 
+    def test_exception_does_not_override_a_passing_alternative(self):
+        self.assertEqual(assess_time_limit({"essential": True})["status"], "manual")
+        result = assess_time_limit({"essential": True, "canDisable": True})
+        self.assertEqual((result["status"], result["satisfiedBy"]), ("passes", "disabled"))
+
     def test_time_limit_longer_than_twenty_hours_is_exempt(self):
         twenty_hours = 20 * 60 * 60 * 1000
         self.assertEqual(assess_time_limit({"limitMs": twenty_hours + 1})["satisfiedBy"], "over-20-hours")

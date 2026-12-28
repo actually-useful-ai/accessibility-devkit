@@ -87,7 +87,7 @@ export function createSessionTimeout(options: SessionTimeoutOptions): SessionTim
   if (!Number.isFinite(options.idleMs) || options.idleMs <= 0 || options.idleMs > MAX_TIMER_MS) {
     throw new RangeError(`idleMs must be more than 0 and at most ${MAX_TIMER_MS} milliseconds.`);
   }
-  if (options.onWarn && !(warnMs >= 0 && warnMs < options.idleMs)) {
+  if (options.onWarn && !(warnMs > 0 && warnMs < options.idleMs)) {
     throw new RangeError(
       `warnMs (${warnMs}) must be shorter than idleMs (${options.idleMs}), or the warning can never be given.`,
     );

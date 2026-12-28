@@ -117,3 +117,11 @@ describe('flash safety', () => {
     expect(meter.count(1200)).toBe(0); // both older than the 1s window at t=1200
   });
 });
+
+describe('flash meter settings', () => {
+  it('refuses settings that would report every reading as safe', () => {
+    expect(() => createFlashMeter({ windowMs: 0 })).toThrow(RangeError);
+    expect(() => createFlashMeter({ windowMs: Number.NaN })).toThrow(RangeError);
+    expect(() => createFlashMeter({ maxFlashes: Number.NaN })).toThrow(RangeError);
+  });
+});

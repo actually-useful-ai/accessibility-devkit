@@ -10,6 +10,11 @@
 // Track Checks (WCAG 1.2.2 Captions, 1.2.5 Audio Description)
 // ============================================================
 
+/** An empty src resolves to the page's own address, so the attribute is read instead. */
+function hasSource(track: HTMLTrackElement): boolean {
+  return Boolean(track.getAttribute('src')?.trim());
+}
+
 /**
  * Returns true if a video has at least one captions or subtitles track with a
  * source (WCAG 1.2.2).
@@ -18,7 +23,7 @@
  */
 export function hasCaptions(video: HTMLVideoElement): boolean {
   return Array.from(video.querySelectorAll('track')).some(
-    (track) => (track.kind === 'captions' || track.kind === 'subtitles') && Boolean(track.src),
+    (track) => (track.kind === 'captions' || track.kind === 'subtitles') && hasSource(track),
   );
 }
 
@@ -30,7 +35,7 @@ export function hasCaptions(video: HTMLVideoElement): boolean {
  */
 export function hasAudioDescription(video: HTMLVideoElement): boolean {
   return Array.from(video.querySelectorAll('track')).some(
-    (track) => track.kind === 'descriptions' && Boolean(track.src),
+    (track) => track.kind === 'descriptions' && hasSource(track),
   );
 }
 

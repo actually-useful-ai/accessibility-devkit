@@ -175,3 +175,14 @@ describe('horizontal overflow', () => {
     expect(findHorizontalOverflow(document, { viewportWidth: 320 })).toEqual([]);
   });
 });
+
+describe('text spacing on a single paragraph', () => {
+  it('sets paragraph spacing on the element itself when it is a paragraph', () => {
+    document.body.innerHTML = '<p id="only">Text</p>';
+    const paragraph = document.getElementById('only')!;
+    const restore = applyTextSpacingTest(paragraph);
+    expect(paragraph.getAttribute('style')).toContain('margin-block-end');
+    restore();
+    expect(paragraph.getAttribute('style')).toBeNull();
+  });
+});

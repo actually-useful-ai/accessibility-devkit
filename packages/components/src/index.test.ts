@@ -420,3 +420,56 @@ describe('AccessibleMenu closing', () => {
     expect(activeId()).toBe('two');
   });
 });
+
+describe('review fixes', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('does not put the tab stop on a hidden item', () => {
+    document.body.innerHTML =
+      '<div id="g"><button hidden>A</button><button id="b">B</button></div>';
+    const roving = createRovingTabindex(document.getElementById('g')!, 'button');
+    expect(document.getElementById('b')!.getAttribute('tabindex')).toBe('0');
+    roving.destroy();
+  });
+
+  const menuMarkup =
+    '<button id="t">Menu</button><div id="m"><div role="menuitem" id="off" aria-disabled="true" tabindex="-1">Off</div><button role="menuitem" id="save" aria-haspopup="false">Save</button></div>';
+
+  it('does not activate a disabled menu item from the keyboard', () => {
+    document.body.innerHTML = menuMarkup;
+    const menu = new AccessibleMenu(document.getElementById('t')!, document.getElementById('m')!);
+    const acted = vi.fn();
+    document.getElementById('off')!.addEventListener('click', acted);
+    menu.open();
+    key(document.getElementById('off')!, 'Enter');
+    expect(acted).not.toHaveBeenCalled();
+    expect(menu.isOpen()).toBe(true);
+    menu.destroy();
+  });
+
+  it('closes after an item whose aria-haspopup is false', () => {
+    document.body.innerHTML = menuMarkup;
+    const menu = new AccessibleMenu(document.getElementById('t')!, document.getElementById('m')!);
+    menu.open();
+    document.getElementById('save')!.click();
+    expect(menu.isOpen()).toBe(false);
+    menu.destroy();
+  });
+
+  it('closes only the menu when Escape is pressed in a menu inside a dialog', () => {
+    document.body.innerHTML = `<div id="d">${menuMarkup}</div>`;
+    const dialog = new AccessibleDialog(document.getElementById('d')!);
+    const menu = new AccessibleMenu(document.getElementById('t')!, document.getElementById('m')!);
+    dialog.open();
+    menu.open();
+    key(document.getElementById('save')!, 'Escape');
+    expect(menu.isOpen()).toBe(false);
+    expect(dialog.isOpen()).toBe(true);
+    key(document.getElementById('t')!, 'Escape');
+    expect(dialog.isOpen()).toBe(false);
+    menu.destroy();
+    dialog.destroy();
+  });
+});

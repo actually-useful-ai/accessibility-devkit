@@ -227,13 +227,6 @@ export function assessTimeLimit(policy: TimeLimitPolicy): TimeLimitAssessment {
       reason: 'The time limit is longer than 20 hours.',
     };
   }
-  if (policy.essential || policy.realTime) {
-    return {
-      status: 'manual',
-      satisfiedBy: null,
-      reason: 'Essential and real-time exceptions require contextual human review.',
-    };
-  }
   if (policy.canDisable) {
     return { status: 'passes', satisfiedBy: 'disabled', reason: 'The time limit can be disabled.' };
   }
@@ -249,6 +242,14 @@ export function assessTimeLimit(policy: TimeLimitPolicy): TimeLimitAssessment {
       status: 'passes',
       satisfiedBy: 'extensions',
       reason: 'The warning provides at least 20 seconds and at least ten extensions.',
+    };
+  }
+  // An exception only matters when nothing above already satisfies the criterion.
+  if (policy.essential || policy.realTime) {
+    return {
+      status: 'manual',
+      satisfiedBy: null,
+      reason: 'Essential and real-time exceptions require contextual human review.',
     };
   }
   return {

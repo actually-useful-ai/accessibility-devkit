@@ -6,6 +6,7 @@ import {
   auditMedia,
   ensureAudioControl,
   findAutoplayingAudio,
+  hasAudioDescription,
   hasCaptions,
   isAutoplayingAudio,
   linkTranscript,
@@ -128,5 +129,15 @@ describe('remediation helpers', () => {
     expect(link.textContent).toBe('Transcript of the keynote');
     expect(addTranscriptLink(video, transcript)).toBe(link);
     expect(document.querySelectorAll('a')).toHaveLength(1);
+  });
+});
+
+describe('track sources', () => {
+  it('does not count a track with an empty src', () => {
+    document.body.innerHTML =
+      '<video><track kind="captions" src=""><track kind="descriptions" src=" "></video>';
+    const video = document.querySelector('video')!;
+    expect(hasCaptions(video)).toBe(false);
+    expect(hasAudioDescription(video)).toBe(false);
   });
 });

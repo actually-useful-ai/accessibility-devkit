@@ -188,9 +188,11 @@ export function applyTextSpacingTest(
     (target) => 'style' in target,
   );
   const previous = targets.map((target) => target.getAttribute('style'));
-  const paragraphs = Array.from(
-    element.querySelectorAll<HTMLElement>(options.paragraphSelector ?? 'p'),
-  );
+  const paragraphSelector = options.paragraphSelector ?? 'p';
+  const paragraphs = [
+    ...(element.matches(paragraphSelector) ? [element] : []),
+    ...Array.from(element.querySelectorAll<HTMLElement>(paragraphSelector)),
+  ];
 
   for (const { style } of targets) {
     style.setProperty('line-height', options.lineHeight ?? '1.5', 'important');

@@ -78,6 +78,11 @@ describe('time-limit assessment', () => {
 
   it('routes essential and real-time exceptions to manual review', () => {
     expect(assessTimeLimit({ essential: true })).toMatchObject({ status: 'manual' });
+    // A limit that can be turned off already passes; the exception is not needed.
+    expect(assessTimeLimit({ essential: true, canDisable: true })).toMatchObject({
+      status: 'passes',
+      satisfiedBy: 'disabled',
+    });
     expect(assessTimeLimit({ realTime: true })).toMatchObject({ status: 'manual' });
   });
 });

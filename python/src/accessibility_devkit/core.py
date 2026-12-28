@@ -123,12 +123,13 @@ def assess_time_limit(policy):
     _validate_optional_non_negative(policy.get("extensionCount"), "extensionCount")
     if (policy.get("limitMs") or 0) > 20 * 60 * 60 * 1000:
         return {"status": "passes", "satisfiedBy": "over-20-hours", "reason": "The time limit is longer than 20 hours."}
-    if policy.get("essential") or policy.get("realTime"):
-        return {"status": "manual", "satisfiedBy": None, "reason": "Essential and real-time exceptions require contextual human review."}
     if policy.get("canDisable"):
         return {"status": "passes", "satisfiedBy": "disabled", "reason": "The time limit can be disabled."}
     if policy.get("adjustmentMultiplier", 0) >= 10:
         return {"status": "passes", "satisfiedBy": "adjustment", "reason": "The time limit can be adjusted to at least ten times its default duration."}
     if policy.get("warningDurationMs", 0) >= 20_000 and policy.get("extensionCount", 0) >= 10:
         return {"status": "passes", "satisfiedBy": "extensions", "reason": "The warning provides at least 20 seconds and at least ten extensions."}
+    # An exception only matters when nothing above already satisfies the criterion.
+    if policy.get("essential") or policy.get("realTime"):
+        return {"status": "manual", "satisfiedBy": None, "reason": "Essential and real-time exceptions require contextual human review."}
     return {"status": "fails", "satisfiedBy": None, "reason": "No deterministic Timing Adjustable alternative was established by this policy."}

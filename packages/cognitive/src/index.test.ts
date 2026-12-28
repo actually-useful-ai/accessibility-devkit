@@ -92,6 +92,7 @@ describe('session timeout limits', () => {
 
     expect(start(30_000)).toThrow(RangeError); // the default warning is 60 seconds
     expect(start(30_000, 30_000)).toThrow(RangeError);
+    expect(start(30_000, 0)).toThrow(RangeError); // warning and expiry at the same moment
     expect(start(30_000, 10_000)).not.toThrow();
     // Without onWarn there is no warning to lose.
     expect(() => createSessionTimeout({ idleMs: 30_000, onExpire: vi.fn() }).stop()).not.toThrow();
