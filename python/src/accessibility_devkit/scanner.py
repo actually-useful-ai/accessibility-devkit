@@ -1,5 +1,6 @@
 """Conservative dependency-free HTML source scanner."""
 
+import bisect
 import json
 import re
 
@@ -8,9 +9,7 @@ from .report import create_report, item
 
 # Quoted attribute values may contain angle brackets.
 TAG_PATTERN = re.compile(r"<([a-zA-Z][\w:-]*)((?:\s(?:\"[^\"]*\"|'[^']*'|[^\"'<>])*)?)/?>")
-NON_MARKUP_PATTERN = re.compile(r"<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?</\1\s*>", re.IGNORECASE)
 ANY_TAG_PATTERN = re.compile(r"</?[a-zA-Z](?:\"[^\"]*\"|'[^']*'|[^\"'<>])*>")
-NESTED_VALUE_PATTERN = re.compile(r"<(select|textarea)\b[\s\S]*?</\1\s*>", re.IGNORECASE)
 ID_REFERENCE_ATTRIBUTES = ("for", "headers", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-details", "aria-errormessage", "aria-activedescendant")
 LABELABLE = ("input", "select", "textarea", "button", "meter", "output", "progress")
 ATTR_PATTERN = re.compile(r"([^\s=/>]+)(?:\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+)))?")
@@ -42,9 +41,47 @@ def _tags(source):
     ]
 
 
+def _blank_spans(source, names, comments):
+    """Blank whole elements, and optionally comments, keeping every offset and line number.
+
+    One pass: once a kind has no closing tag left it is not searched for again,
+    so unclosed openers cannot make this quadratic.
+    """
+    opener = re.compile(("<!--|" if comments else "") + "<(" + "|".join(names) + r")\b", re.IGNORECASE)
+    exhausted = set()
+    parts = []
+    copied = 0
+    position = 0
+    while True:
+        match = opener.search(source, position)
+        if not match:
+            break
+        position = match.end()
+        kind = (match.group(1) or "-->").lower()
+        if kind in exhausted:
+            continue
+        end = -1
+        if kind == "-->":
+            at = source.find("-->", match.start() + 4)
+            if at >= 0:
+                end = at + 3
+        else:
+            close = re.compile(rf"</{kind}\s*>", re.IGNORECASE).search(source, match.end())
+            if close:
+                end = close.end()
+        if end < 0:
+            exhausted.add(kind)
+            continue
+        parts.append(source[copied:match.start()])
+        parts.append(re.sub(r"[^\n]", " ", source[match.start():end]))
+        copied = position = end
+    parts.append(source[copied:])
+    return "".join(parts)
+
+
 def _mask_non_markup(source):
     """Blank comments, scripts, and styles while keeping every offset and line number."""
-    return NON_MARKUP_PATTERN.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), source)
+    return _blank_spans(source, ("script", "style"), True)
 
 
 def _stripped_text(fragment):
@@ -52,21 +89,38 @@ def _stripped_text(fragment):
 
 
 def _elements_named(source, tags, name):
-    """Each element of one name, from its opening tag to the next closing tag of that name."""
-    closing = re.compile(rf"</{name}\s*>", re.IGNORECASE)
+    """Each element of one name, up to its closing tag or the next opening tag of that name.
+
+    Ranges never overlap, so the work stays linear in the size of the source
+    however many openers are left unclosed.
+    """
+    closings = re.compile(rf"</{name}\s*>", re.IGNORECASE).finditer(source)
+    openers = [tag for tag in tags if tag["name"] == name]
     elements = []
-    for tag in tags:
-        if tag["name"] != name:
-            continue
-        close = closing.search(source, tag["end"])
-        if close:
+    close = next(closings, None)
+    for position, tag in enumerate(openers):
+        while close and close.start() < tag["end"]:
+            close = next(closings, None)
+        if not close:
+            break
+        following = openers[position + 1] if position + 1 < len(openers) else None
+        if following and following["index"] < close.start():
+            elements.append({"tag": tag, "contentEnd": following["index"], "end": following["index"]})
+        else:
             elements.append({"tag": tag, "contentEnd": close.start(), "end": close.end()})
     return elements
 
 
+def _tags_between(tags, start, end):
+    """The tags that start between two offsets. Tags are in source order."""
+    low = bisect.bisect_left(tags, start, key=lambda tag: tag["index"])
+    high = bisect.bisect_left(tags, end, key=lambda tag: tag["index"])
+    return tags[low:high]
+
+
 def _alternatives_in(tags, start, end):
     """The text alternatives of images and labelled elements between two offsets."""
-    inside = (tag["attributes"] for tag in tags if start <= tag["index"] < end)
+    inside = (tag["attributes"] for tag in _tags_between(tags, start, end))
     return " ".join(attrs.get("aria-label", "").strip() or attrs.get("alt", "").strip() for attrs in inside).strip()
 
 
@@ -249,7 +303,7 @@ def scan_source(source, target, profile=None):
     for label in _elements_named(source, tags, "label"):
         start, end = label["tag"]["end"], label["contentEnd"]
         # Option text and a textarea's own value are not label text.
-        content = NESTED_VALUE_PATTERN.sub(" ", source[start:end])
+        content = _blank_spans(source[start:end], ("select", "textarea"), False)
         # An empty label gives the control no name.
         if not _stripped_text(content) and not _alternatives_in(tags, start, end):
             continue
@@ -257,7 +311,7 @@ def scan_source(source, target, profile=None):
             label_fors.add(label["tag"]["attributes"]["for"])
         else:
             # Without a for attribute, a label names the first control inside it.
-            first = next((tag for tag in tags if start <= tag["index"] < end and labelable(tag)), None)
+            first = next((tag for tag in _tags_between(tags, start, end) if labelable(tag)), None)
             if first:
                 wrapped_controls.add(first["index"])
     for tag in (candidate for candidate in tags if candidate["name"] in ("input", "select", "textarea")):
@@ -296,7 +350,7 @@ def scan_source(source, target, profile=None):
 
     for table in _elements_named(source, tags, "table"):
         start, end = table["tag"]["end"], table["contentEnd"]
-        if not any(tag["name"] == "th" and start <= tag["index"] < end for tag in tags):
+        if not any(tag["name"] == "th" for tag in _tags_between(tags, start, end)):
             index = table["tag"]["index"]
             manual.append(item("table-headers-context", "A table has no source-visible header cells; determine whether it presents data or is only layout.", certainty="manual", severity="info", evidence="human", wcag=["1.3.1"], location=_location(source, index, source[index:min(table["end"], index + 120)]), remediation="For data tables, add correctly scoped headers and a useful caption when needed.", verification="Navigate the table by row and column with a screen reader."))
 

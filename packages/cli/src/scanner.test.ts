@@ -145,6 +145,14 @@ describe('names and labels', () => {
     expect(rules('<a href="/p">Read more</a>')).toEqual(['link-purpose']);
   });
 
+  it('ends a link or label at the next one, so unclosed tags are each judged once', () => {
+    expect(rules('<a href="/a"><a href="/b">Pricing</a>')).toEqual(['link-purpose']);
+    expect(rules('<label>Name<label>Email</label><input name="a">')).toEqual(['form-label']);
+    expect(rules(`${'<a href="/x">'.repeat(50)}</a>`)).toHaveLength(50);
+    // Unclosed openers do not blank the rest of the page.
+    expect(rules('<label><select>Text</label><input name="a"><!-- <p>')).toEqual(['form-label']);
+  });
+
   it('treats a repeated id as a failure only when something refers to it', () => {
     const unused = scanSource(page('<p id="a">One</p><p id="a">Two</p>'), { target: 'p.html' });
     expect(unused.findings).toHaveLength(1);

@@ -45,11 +45,46 @@ function parseAttributes(raw: string): Record<string, string> {
   return attributes;
 }
 
+/**
+ * Blank whole elements, and optionally comments, while keeping every offset
+ * and line number. One pass: once a kind has no closing tag left it is not
+ * searched for again, so unclosed openers cannot make this quadratic.
+ */
+function blankSpans(source: string, names: string[], comments: boolean): string {
+  const opener = new RegExp(`${comments ? '<!--|' : ''}<(${names.join('|')})\\b`, 'gi');
+  const closers = new Map<string, RegExp>();
+  const exhausted = new Set<string>();
+  let result = '';
+  let copied = 0;
+  for (let match = opener.exec(source); match; match = opener.exec(source)) {
+    const kind = match[1]?.toLowerCase() ?? '-->';
+    if (exhausted.has(kind)) continue;
+    let end = -1;
+    if (kind === '-->') {
+      const at = source.indexOf('-->', match.index + 4);
+      if (at >= 0) end = at + 3;
+    } else {
+      const closer = closers.get(kind) ?? new RegExp(`</${kind}\\s*>`, 'gi');
+      closers.set(kind, closer);
+      closer.lastIndex = opener.lastIndex;
+      const close = closer.exec(source);
+      if (close) end = close.index + close[0].length;
+    }
+    if (end < 0) {
+      exhausted.add(kind);
+      continue;
+    }
+    result +=
+      source.slice(copied, match.index) + source.slice(match.index, end).replace(/[^\n]/g, ' ');
+    copied = end;
+    opener.lastIndex = end;
+  }
+  return result + source.slice(copied);
+}
+
 /** Blank comments, scripts, and styles while keeping every offset and line number. */
 function maskNonMarkup(source: string): string {
-  return source.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, (match) =>
-    match.replace(/[^\n]/g, ' '),
-  );
+  return blankSpans(source, ['script', 'style'], true);
 }
 
 function tagsIn(source: string): TagToken[] {
@@ -99,23 +134,47 @@ interface ElementRange {
   end: number;
 }
 
-/** Each element of one name, from its opening tag to the next closing tag of that name. */
+/**
+ * Each element of one name, from its opening tag to the next closing tag of
+ * that name or the next opening tag of that name, whichever comes first.
+ * Ranges never overlap, so the work stays linear in the size of the source
+ * however many openers are left unclosed.
+ */
 function elementsNamed(source: string, tags: TagToken[], name: string): ElementRange[] {
   const closing = new RegExp(`</${name}\\s*>`, 'gi');
+  const openers = tags.filter((tag) => tag.name === name);
   const elements: ElementRange[] = [];
-  for (const tag of tags) {
-    if (tag.name !== name) continue;
-    closing.lastIndex = tag.end;
-    const close = closing.exec(source);
-    if (close) elements.push({ tag, contentEnd: close.index, end: close.index + close[0].length });
-  }
+  let close = closing.exec(source);
+  openers.forEach((tag, position) => {
+    while (close && close.index < tag.end) close = closing.exec(source);
+    if (!close) return;
+    const next = openers[position + 1];
+    if (next && next.index < close.index) {
+      elements.push({ tag, contentEnd: next.index, end: next.index });
+    } else {
+      elements.push({ tag, contentEnd: close.index, end: close.index + close[0].length });
+    }
+  });
   return elements;
+}
+
+/** The tags that start between two offsets. Tags are in source order. */
+function tagsBetween(tags: TagToken[], start: number, end: number): TagToken[] {
+  let low = 0;
+  let high = tags.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (tags[middle].index < start) low = middle + 1;
+    else high = middle;
+  }
+  let stop = low;
+  while (stop < tags.length && tags[stop].index < end) stop += 1;
+  return tags.slice(low, stop);
 }
 
 /** The text alternatives of images and labelled elements between two offsets. */
 function alternativesIn(tags: TagToken[], start: number, end: number): string {
-  return tags
-    .filter((tag) => tag.index >= start && tag.index < end)
+  return tagsBetween(tags, start, end)
     .map((tag) => tag.attributes['aria-label']?.trim() || tag.attributes.alt?.trim() || '')
     .join(' ')
     .trim();
@@ -397,18 +456,18 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
   const wrappedControls = new Set<number>();
   for (const label of elementsNamed(source, tags, 'label')) {
     // Option text and a textarea's own value are not label text.
-    const content = source
-      .slice(label.tag.end, label.contentEnd)
-      .replace(/<(select|textarea)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+    const content = blankSpans(
+      source.slice(label.tag.end, label.contentEnd),
+      ['select', 'textarea'],
+      false,
+    );
     // An empty label gives the control no name.
     if (!strippedText(content) && !alternativesIn(tags, label.tag.end, label.contentEnd)) continue;
     if (label.tag.attributes.for) {
       labelFors.add(label.tag.attributes.for);
     } else {
       // Without a for attribute, a label names the first control inside it.
-      const first = tags.find(
-        (tag) => tag.index >= label.tag.end && tag.index < label.contentEnd && isLabelable(tag),
-      );
+      const first = tagsBetween(tags, label.tag.end, label.contentEnd).find(isLabelable);
       if (first) wrappedControls.add(first.index);
     }
   }
@@ -518,8 +577,8 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
   }
 
   for (const table of elementsNamed(source, tags, 'table')) {
-    const inside = tags.some(
-      (tag) => tag.name === 'th' && tag.index >= table.tag.end && tag.index < table.contentEnd,
+    const inside = tagsBetween(tags, table.tag.end, table.contentEnd).some(
+      (tag) => tag.name === 'th',
     );
     if (!inside) {
       manualChecks.push(

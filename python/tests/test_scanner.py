@@ -117,6 +117,16 @@ class ScannerTests(unittest.TestCase):
         )
         self.assertEqual(report["findings"][0]["location"]["line"], 4)
 
+    def test_unclosed_links_and_labels_are_each_judged_once(self):
+        self.assertEqual(self._rules('<a href="/a"><a href="/b">Pricing</a>'), ["link-purpose"])
+        self.assertEqual(
+            self._rules('<label>Name<label>Email</label><input name="a">'), ["form-label"]
+        )
+        self.assertEqual(len(self._rules('<a href="/x">' * 50 + "</a>")), 50)
+        self.assertEqual(
+            self._rules('<label><select>Text</label><input name="a"><!-- <p>'), ["form-label"]
+        )
+
     def test_duplicate_id_is_a_failure_only_when_referenced(self):
         unused = scan_source(
             '<html lang="en"><body><p id="a">One</p><p id="a">Two</p></body></html>',
