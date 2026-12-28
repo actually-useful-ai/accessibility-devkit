@@ -29,7 +29,10 @@ function splitSentences(text: string): string[] {
       match[1] === '.' &&
       match[2] === '' &&
       end < text.length &&
-      /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.)+[A-Za-z])$/i.test(before)
+      /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.){1,10}[A-Za-z])$/i.test(
+        // Only the last word matters; looking at the whole sentence each time would be quadratic.
+        before.slice(-32),
+      )
     ) {
       continue;
     }

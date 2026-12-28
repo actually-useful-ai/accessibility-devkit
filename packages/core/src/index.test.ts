@@ -113,6 +113,15 @@ describe('sentences that end inside a quote', () => {
   });
 });
 
+describe('sentence splitting cost', () => {
+  it('stays fast on a long run of titles', () => {
+    const text = `a.b.c.d ${'Dr. '.repeat(40_000)}end.`;
+    const started = performance.now();
+    expect(analyzeReadableText(text).sentences).toBe(1);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+});
+
 describe('assessTimeLimit input', () => {
   it('refuses a policy whose flags are not true or false', () => {
     expect(() => assessTimeLimit({ canDisable: 'false' } as never)).toThrow(TypeError);

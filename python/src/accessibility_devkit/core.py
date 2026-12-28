@@ -78,7 +78,7 @@ def _round_two(value):
 
 
 _SENTENCE_END = re.compile("([.!?]+)([\"'\u201d\u2019)\\]}]*)(?:\\s+|$)")
-_MID_SENTENCE_STOP = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.)+[A-Za-z])$", re.IGNORECASE)
+_MID_SENTENCE_STOP = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.){1,10}[A-Za-z])$", re.IGNORECASE)
 
 
 def _split_english_sentences(text):
@@ -88,7 +88,8 @@ def _split_english_sentences(text):
     for match in _SENTENCE_END.finditer(text):
         before = text[start:match.start()]
         # "Dr. Smith" and "e.g. this" hold a full stop and a space mid-sentence.
-        if match.group(1) == "." and not match.group(2) and match.end() < len(text) and _MID_SENTENCE_STOP.search(before):
+        # Only the last word matters; searching the whole sentence each time would be quadratic.
+        if match.group(1) == "." and not match.group(2) and match.end() < len(text) and _MID_SENTENCE_STOP.search(before[-32:]):
             continue
         sentences.append(before.strip())
         start = match.end()
