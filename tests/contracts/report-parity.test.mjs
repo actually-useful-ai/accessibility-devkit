@@ -6,13 +6,17 @@ import { test } from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 const root = new URL('../../', import.meta.url);
-const fixtures = ['static-mixed', 'static-names', 'static-document', 'static-hidden-names'].map(
-  (name) => ({
-    name,
-    path: new URL(`spec/fixtures/${name}.html`, root).pathname,
-    golden: JSON.parse(readFileSync(new URL(`spec/fixtures/${name}.expected.json`, root), 'utf8')),
-  }),
-);
+const fixtures = [
+  'static-mixed',
+  'static-names',
+  'static-document',
+  'static-hidden-names',
+  'static-parser-edges',
+].map((name) => ({
+  name,
+  path: new URL(`spec/fixtures/${name}.html`, root).pathname,
+  golden: JSON.parse(readFileSync(new URL(`spec/fixtures/${name}.expected.json`, root), 'utf8')),
+}));
 const nodeCli = new URL('packages/cli/dist/cli.mjs', root);
 const schema = JSON.parse(readFileSync(new URL('spec/report.schema.json', root), 'utf8'));
 const pythonEnvironment = {

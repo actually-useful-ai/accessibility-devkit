@@ -25,6 +25,7 @@ interface TagToken {
   closeEnd: number;
   hidden: boolean;
   ariaHidden: boolean;
+  inert: boolean;
   text: string;
   allText: boolean;
   alternatives: string;
@@ -48,8 +49,8 @@ let lineIndex: { source: string; starts: number[]; pairs: number[] } = {
 function indexLines(source: string): typeof lineIndex {
   if (lineIndex.source !== source) {
     const starts = [0];
-    for (let at = source.indexOf('\n'); at >= 0; at = source.indexOf('\n', at + 1)) {
-      starts.push(at + 1);
+    for (const match of source.matchAll(/\r\n|[\r\n]/g)) {
+      starts.push(match.index + match[0].length);
     }
     const pairs = Array.from(
       source.matchAll(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g),
@@ -92,9 +93,13 @@ function locationAt(source: string, index: number, excerpt: string): SourceLocat
 
 function parseAttributes(raw: string): Record<string, string> {
   const attributes: Record<string, string> = {};
-  const pattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+  const pattern =
+    /([^\t\n\f\r =/>]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/g;
   for (const match of raw.matchAll(pattern)) {
-    attributes[match[1].toLowerCase()] = decodeReferences(match[2] ?? match[3] ?? match[4] ?? '');
+    const name = match[1].toLowerCase();
+    if (!Object.hasOwn(attributes, name)) {
+      attributes[name] = decodeReferences(match[2] ?? match[3] ?? match[4] ?? '');
+    }
   }
   return attributes;
 }
@@ -132,6 +137,12 @@ const VOID_ELEMENTS = new Set(
   'area base br col embed hr img input link meta param source track wbr frame'.split(' '),
 );
 const SEPARATE_ELEMENTS = new Set('a label button table h1 h2 h3 h4 h5 h6'.split(' '));
+const CLOSES_PARAGRAPH = new Set(
+  'address article aside blockquote details div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre section table ul'.split(
+    ' ',
+  ),
+);
+const HTML_SPACE = /[\t\n\f\r ]/;
 const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title']);
 
 function isLabelable(tag: TagToken): boolean {
@@ -150,14 +161,14 @@ function tagsIn(source: string): TagToken[] {
   const tags: TagToken[] = [];
   const stack: TagToken[] = [];
   const positions = new Map<string, number[]>();
-  const opener = /<([/]?)([a-zA-Z][a-zA-Z0-9_:-]*)/y;
+  const opener = /<([/]?)([a-zA-Z][^\t\n\f\r />]*)/y;
   const closers = new Map(
-    Array.from(RAW_TEXT, (name) => [name, new RegExp(`</${name}\\s*>`, 'gi')]),
+    Array.from(RAW_TEXT, (name) => [name, new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi')]),
   );
-  const addText = (text: string): void => {
+  const addText = (text: string, references = true): void => {
     const tag = stack.at(-1);
-    if (!tag) return;
-    const decoded = decodeReferences(text).replace(/\s+/g, ' ').trim();
+    if (!tag || tag.inert) return;
+    const decoded = (references ? decodeReferences(text) : text).replace(/\s+/g, ' ').trim();
     tag.text = shortText(tag.text, decoded);
     tag.allText ||= Boolean(decoded);
     tag.labelText ||= Boolean(decoded);
@@ -167,7 +178,7 @@ function tagsIn(source: string): TagToken[] {
     positions.get(tag.name)!.pop();
     tag.closeEnd = end;
     const parent = tag.parent;
-    if (!parent || tag.name === 'script' || tag.name === 'style') return;
+    if (!parent || tag.inert || tag.name === 'script' || tag.name === 'style') return;
     const ownAlternative = tag.attributes['aria-label']?.trim() || tag.attributes.alt?.trim() || '';
     parent.allText ||= tag.allText;
     parent.allAlternatives ||= Boolean(ownAlternative) || tag.allAlternatives;
@@ -188,6 +199,14 @@ function tagsIn(source: string): TagToken[] {
     parent.firstControl ??= isLabelable(tag) ? tag : tag.firstControl;
     parent.hasHeader ||= tag.name === 'th' || tag.hasHeader;
   };
+  const closeTag = (name: string, end: number, closed: boolean): void => {
+    const position = positions.get(name)?.at(-1);
+    // Template contents cannot close elements outside their own fragment.
+    const boundary = positions.get('template')?.at(-1) ?? 0;
+    if (position !== undefined && position >= boundary) {
+      while (stack.length > position) finish(end, closed && stack.length === position + 1);
+    }
+  };
   let cursor = 0;
   while (cursor < source.length) {
     const start = source.indexOf('<', cursor);
@@ -201,6 +220,13 @@ function tagsIn(source: string): TagToken[] {
       cursor = close < 0 ? source.length : close + 3;
       continue;
     }
+    if (source.startsWith('<![CDATA[', start)) {
+      const foreign = Boolean(positions.get('svg')?.length || positions.get('math')?.length);
+      const close = source.indexOf(foreign ? ']]>' : '>', start + 9);
+      if (foreign) addText(source.slice(start + 9, close < 0 ? source.length : close), false);
+      cursor = close < 0 ? source.length : close + (foreign ? 3 : 1);
+      continue;
+    }
     opener.lastIndex = start;
     const match = opener.exec(source);
     if (!match) {
@@ -210,12 +236,22 @@ function tagsIn(source: string): TagToken[] {
     }
     let end = opener.lastIndex;
     let quote = '';
+    let valueState = 'attribute';
     while (end < source.length) {
       const character = source[end];
       if (quote) {
-        if (character === quote) quote = '';
-      } else if (character === '"' || character === "'") quote = character;
-      else if (character === '>' || character === '<') break;
+        if (character === quote) {
+          quote = '';
+          valueState = 'attribute';
+        }
+      } else if (character === '>' || character === '<') break;
+      else if (valueState === 'before-value') {
+        if (!HTML_SPACE.test(character)) {
+          if (character === '"' || character === "'") quote = character;
+          else valueState = 'unquoted';
+        }
+      } else if (HTML_SPACE.test(character)) valueState = 'attribute';
+      else if (character === '=' && valueState !== 'unquoted') valueState = 'before-value';
       end += 1;
     }
     if (source[end] !== '>') {
@@ -226,18 +262,11 @@ function tagsIn(source: string): TagToken[] {
     cursor = end + 1;
     const name = match[2].toLowerCase();
     if (match[1]) {
-      const position = positions.get(name)?.at(-1);
-      if (position !== undefined) {
-        while (stack.length > position) finish(cursor, stack.length === position + 1);
-      }
+      closeTag(name, cursor, true);
       continue;
     }
-    if (SEPARATE_ELEMENTS.has(name)) {
-      const position = positions.get(name)?.at(-1);
-      if (position !== undefined) {
-        while (stack.length > position) finish(start, false);
-      }
-    }
+    if (CLOSES_PARAGRAPH.has(name)) closeTag('p', start, false);
+    if (SEPARATE_ELEMENTS.has(name)) closeTag(name, start, false);
     const attributes = parseAttributes(source.slice(opener.lastIndex, end).replace(/\/$/, ''));
     const parent = stack.at(-1);
     const tag: TagToken = {
@@ -251,6 +280,7 @@ function tagsIn(source: string): TagToken[] {
       ariaHidden: Boolean(
         parent?.ariaHidden || attributes['aria-hidden']?.toLowerCase() === 'true',
       ),
+      inert: Boolean(parent?.inert || name === 'template'),
       text: '',
       allText: false,
       alternatives: '',
@@ -260,7 +290,7 @@ function tagsIn(source: string): TagToken[] {
       hasHeader: false,
     };
     const raw = RAW_TEXT.has(name);
-    if (name !== 'script' && name !== 'style') tags.push(tag);
+    if (!tag.inert && name !== 'script' && name !== 'style') tags.push(tag);
     const namedPositions = positions.get(name) ?? [];
     positions.set(name, namedPositions);
     namedPositions.push(stack.length);
@@ -269,10 +299,11 @@ function tagsIn(source: string): TagToken[] {
       const closer = closers.get(name)!;
       closer.lastIndex = cursor;
       const close = closer.exec(source);
-      const contentEnd = close?.index ?? source.length;
+      const closeEnd = close ? source.indexOf('>', closer.lastIndex) : -1;
+      const contentEnd = close && closeEnd >= 0 ? close.index : source.length;
       if (name === 'title' || name === 'textarea') addText(source.slice(cursor, contentEnd));
-      cursor = close ? close.index + close[0].length : source.length;
-      finish(cursor, Boolean(close));
+      cursor = closeEnd >= 0 ? closeEnd + 1 : source.length;
+      finish(cursor, closeEnd >= 0);
     } else if (VOID_ELEMENTS.has(name)) {
       finish(cursor, true);
     }
@@ -282,11 +313,10 @@ function tagsIn(source: string): TagToken[] {
 }
 
 /**
- * Propagate nonempty names backwards through references. Every edge is visited
- * once, including cycles and shared targets; empty cycles never acquire a name.
- * Hidden reference targets retain their text and alternatives.
+ * Collect reference-target content without following aria-labelledby. Descendant
+ * alternatives are folded into ancestors once. Hidden targets retain their text.
  */
-function referenceNames(tags: TagToken[], ids: Map<string, TagToken>): Set<TagToken> {
+function referenceNames(tags: TagToken[]): Set<TagToken> {
   const named = new Set<TagToken>();
   const dependents = new Map<TagToken, TagToken[]>();
   const queue: TagToken[] = [];
@@ -307,10 +337,6 @@ function referenceNames(tags: TagToken[], ids: Map<string, TagToken>): Set<TagTo
     ) {
       named.add(tag);
       queue.push(tag);
-    }
-    for (const id of attrs['aria-labelledby']?.split(/\s+/) ?? []) {
-      const target = ids.get(id);
-      if (target) depend(target, tag);
     }
     if (
       tag.parent &&
@@ -639,7 +665,7 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
     }
   }
 
-  const names = referenceNames(tags, ids);
+  const names = referenceNames(tags);
   const labelledBy = (attributes: Record<string, string>): boolean =>
     attributes['aria-labelledby']?.split(/\s+/).some((id) => {
       const target = ids.get(id);
