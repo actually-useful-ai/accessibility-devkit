@@ -25,6 +25,8 @@ accessibility-devkit timing <policy.json>
 
 Every command accepts `--fail-on error|warning|never`. Exit `0` means the selected threshold has no automated finding, `1` means it does, and `2` means the input or command failed. Manual checks never fail CI.
 
+Content inside an element with `hidden` is not checked. Text in an `aria-hidden="true"` element does not count toward a name, and an `aria-labelledby` that points only at empty elements does not either. The contents of `<textarea>`, `<title>`, `<script>` and `<style>` are read as text, not markup.
+
 Text output puts the line, column, and source excerpt under each located finding; when several files are scanned the excerpt starts with the file path.
 
 ## JSON
