@@ -57,6 +57,17 @@ describe('media audit', () => {
     expect(issues).toContain('autoplay-audio'); // the audio
     expect(issues).toContain('missing-controls'); // the video (no controls, no autoplay)
   });
+
+  it('accepts native controls on autoplaying audio and cites the right criteria', () => {
+    document.body.innerHTML = '<audio autoplay controls></audio>';
+    expect(auditMedia()).toEqual([]);
+
+    document.body.innerHTML = '<audio autoplay></audio><audio></audio>';
+    expect(auditMedia().map(({ issue, wcag }) => `${issue} ${wcag}`)).toEqual([
+      'autoplay-audio 1.4.2',
+      'missing-controls 2.1.1',
+    ]);
+  });
 });
 
 describe('remediation helpers', () => {
@@ -74,6 +85,8 @@ describe('remediation helpers', () => {
     expect(control).not.toBeNull();
     expect(audio.nextElementSibling).toBe(control!.button);
     expect(control!.button.textContent).toBe('Pause');
+    // The label changes with the state, so the button must not also be a toggle.
+    expect(control!.button.hasAttribute('aria-pressed')).toBe(false);
 
     control!.remove();
     expect(audio.nextElementSibling).toBeNull();
