@@ -25,8 +25,8 @@ not binary-compatible replacements or a claim that old installations still work.
 | Orchestration and chat history        | Caller-managed composition of explicit inputs; no implicit history collection or provider fallback                                           |
 | Internal gateway adapter              | A caller-configured compatible API root where supported; no embedded service address or credential                                           |
 
-The ten deterministic npm packages and Python package remain at their published
-1.1.2 release. `assist` and `mcp` are new optional packages at 0.1.0 in source;
+The ten deterministic npm packages and Python package are published together.
+`assist` and `mcp` are optional packages available from source;
 their addition does not publish them or update installed plugins automatically.
 Use their package READMEs to build and test the source.
 

@@ -2,7 +2,7 @@
 
 `@accessibility-devkit/assist` recovers the useful generation workflows from the
 archived language-model prototype. This new package is available from source;
-it is separate from the published Devkit 1.1.2 packages.
+it is separate from the published Devkit packages.
 
 It provides contextual alt-text drafts, source-review suggestions, and selectable
 word suggestions. Every result has `status: "draft"`, `humanReviewRequired: true`,

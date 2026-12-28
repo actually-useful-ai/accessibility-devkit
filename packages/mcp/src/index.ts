@@ -23,7 +23,7 @@ function result(value: object) {
 
 /** Local tools over supplied content only: no filesystem, URL fetches or model requests. */
 export function createAccessibilityServer(): McpServer {
-  const server = new McpServer({ name: 'accessibility-devkit', version: '0.1.0' });
+  const server = new McpServer({ name: 'accessibility-devkit', version: '0.2.0' });
   server.registerTool(
     'scan_source',
     {

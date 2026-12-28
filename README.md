@@ -47,20 +47,20 @@ Some conclusions still require people and tools outside the repository. Keyboard
 
 ## Install the published release
 
-Version 1.1.2 is available for all ten npm packages and the Python package. The examples below select that published release. Changes on the default branch, including dependency updates, are available from source until a later release is published.
+Version 1.2.0 is available for all ten npm packages and the Python package. The examples below select that published release. Later changes on the default branch are available from source until the next release.
 
 Use Node 22+ or Python 3.11+ to run a check:
 
 ```bash
-npx @accessibility-devkit/cli@1.1.2 contrast '#595959' '#ffffff'
-pipx run --spec accessibility-devkit==1.1.2 accessibility-devkit contrast '#595959' '#ffffff'
+npx @accessibility-devkit/cli@1.2.0 contrast '#595959' '#ffffff'
+pipx run --spec accessibility-devkit==1.2.0 accessibility-devkit contrast '#595959' '#ffffff'
 ```
 
 Import a portable utility:
 
 ```bash
-npm install @accessibility-devkit/core@1.1.2
-python -m pip install accessibility-devkit==1.1.2
+npm install @accessibility-devkit/core@1.2.0
+python -m pip install accessibility-devkit==1.2.0
 ```
 
 ```js
@@ -142,7 +142,7 @@ Run these marketplace commands in Claude Code, then use the same first prompt:
 ## Optional drafting and agent tools
 
 Two additional packages are available from this repository's source. They are separate
-from the ten published 1.1.2 packages and are not included in the installed 1.1.2 plugin:
+from the ten published packages and are not included in the installed plugin:
 
 - [`assist`](./packages/assist): contextual alt-text drafts, accessibility review suggestions,
   and selectable word suggestions through an explicitly chosen provider and model. It
@@ -200,7 +200,7 @@ pnpm build
 pnpm test
 ```
 
-The build produces CommonJS, ECMAScript module, and TypeScript declaration files. Use source builds for changes that have not yet been released; package imports also work with the published packages, with one exception: `@accessibility-devkit/audit` 1.1.2 fails when imported as an ES module (`require` works). The fix is on the default branch.
+The build produces CommonJS, ECMAScript module, and TypeScript declaration files. Use source builds for changes that have not yet been released; package imports also work with the published packages. `@accessibility-devkit/audit` 1.1.2 failed when imported as an ES module; 1.2.0 fixes that.
 
 ## Report contract
 
@@ -223,9 +223,9 @@ v1.1 makes a clean pre-registry API break so names describe what the code can pr
 
 Invalid colors now throw instead of becoming black. Dwell and repeat intervals are explicit. English readability results identify their method. `createSessionTimeout` remains an implementation helper; use `assessTimeLimit` for policy boundaries.
 
-## Changes after 1.1.2
+## Changes in 1.2.0
 
-These fixes change behavior that existing code may rely on:
+These changes alter behavior that code written for 1.1.2 may rely on:
 
 | Area                            | Before                                                                        | Now                                                                                             |
 | ------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -263,7 +263,7 @@ These fixes change behavior that existing code may rely on:
 The [keyboard shortcut example](./examples/keyboard-guard.md) runs from a local
 web server without a build. Its helper requires explicit shortcut enablement
 and application focus ownership, and leaves native buttons as the primary
-controls. It is a source example, separate from the published 1.1.2 packages;
+controls. It is a source example, separate from the published packages;
 its guide describes browser checks and the manual verification still needed.
 
 ## Development

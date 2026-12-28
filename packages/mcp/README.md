@@ -12,7 +12,7 @@ over standard input/output and exposes four local tools:
 | `assess_timing`       | Time-limit settings                                                      | Deterministic timing assessment or manual-review requirement    |
 
 This new package is available from source, separately from the ten published
-Devkit 1.1.2 packages. It is not automatically included in the installed plugin.
+Devkit packages. It is not automatically included in the installed plugin.
 
 ## Build and connect
 
