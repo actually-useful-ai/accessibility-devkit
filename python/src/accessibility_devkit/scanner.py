@@ -12,6 +12,25 @@ TAG_PATTERN = re.compile(r"<([a-zA-Z][\w:-]*)((?:\s(?:\"[^\"]*\"|'[^']*'|[^\"'<>
 ANY_TAG_PATTERN = re.compile(r"</?[a-zA-Z](?:\"[^\"]*\"|'[^']*'|[^\"'<>])*>")
 ID_REFERENCE_ATTRIBUTES = ("for", "headers", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-details", "aria-errormessage", "aria-activedescendant")
 LABELABLE = ("input", "select", "textarea", "button", "meter", "output", "progress")
+
+# Roles an author may use: WAI-ARIA 1.2, plus the roles added in the 1.3
+# draft. Abstract roles are left out because authors must not use them.
+# Digital publishing (doc-*) and graphics (graphics-*) roles are matched by prefix.
+ARIA_ROLES = frozenset(
+    """alert alertdialog application article banner blockquote button caption cell checkbox code
+    columnheader combobox comment complementary contentinfo definition deletion dialog directory
+    document emphasis feed figure form generic grid gridcell group heading image img insertion link
+    list listbox listitem log main mark marquee math menu menubar menuitem menuitemcheckbox
+    menuitemradio meter navigation none note option paragraph presentation progressbar radio
+    radiogroup region row rowgroup rowheader scrollbar search searchbox sectionfooter sectionheader
+    separator slider spinbutton status strong subscript suggestion superscript switch tab table
+    tablist tabpanel term textbox time timer toolbar tooltip tree treegrid treeitem""".split()
+)
+
+
+def _is_templated(value):
+    """A value a template engine fills in later cannot be judged from source."""
+    return bool(re.search(r"[{}<>$%]", value))
 ATTR_PATTERN = re.compile(r"([^\s=/>]+)(?:\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+)))?")
 
 
@@ -260,14 +279,27 @@ def _profile_checks(profile):
     return checks
 
 
-def scan_source(source, target, profile=None):
+def scan_source(source, target, profile=None, fragment=False):
+    """Scan HTML source. With fragment, rules about the whole document are skipped."""
     source = _mask_non_markup(source)
     tags = _tags(source)
     findings = []
     manual = _manual_baseline()
     html = next((tag for tag in tags if tag["name"] == "html"), None)
-    if not html or not html["attributes"].get("lang", "").strip():
+    lang = html["attributes"].get("lang", "").strip() if html else ""
+    root_location = html["location"] if html else {"line": 1, "column": 1}
+    if fragment:
+        pass  # A fragment has no document element to carry a language or title.
+    elif lang and not _is_templated(lang) and not re.fullmatch(r"[a-z]{2,3}(-[a-z0-9]{1,8})*", lang, re.IGNORECASE | re.ASCII):
+        findings.append(item("document-language-invalid", f"The document language {json.dumps(lang, ensure_ascii=False)} is not a well-formed language tag.", wcag=["3.1.1"], location=root_location, remediation="Use a BCP 47 language tag such as en, en-GB, or zh-Hant.", verification="Confirm a screen reader switches to the intended voice for the page."))
+    elif not lang:
         findings.append(item("document-language", "The document does not declare a default language.", wcag=["3.1.1"], location=html["location"] if html else {"line": 1, "column": 1}, remediation="Add a valid lang attribute to the html element.", verification="Inspect the accessibility tree and confirm language changes are also marked."))
+
+    if not fragment:
+        titles = _elements_named(source, tags, "title")
+        title = titles[0] if titles else None
+        if not title or not _stripped_text(source[title["tag"]["end"]:title["contentEnd"]]):
+            findings.append(item("document-title", "The document has no title.", wcag=["2.4.2"], location=title["tag"]["location"] if title else root_location, remediation="Add a title element that names the page and, where useful, the site.", verification="Confirm the title identifies the page in a tab list and a history list."))
 
     all_ids = {tag["attributes"]["id"] for tag in tags if tag["attributes"].get("id")}
     referenced_ids = {reference for tag in tags for name in ID_REFERENCE_ATTRIBUTES for reference in tag["attributes"].get(name, "").split()}
@@ -366,6 +398,51 @@ def scan_source(source, target, profile=None):
             index = link["tag"]["index"]
             findings.append(item("link-purpose", "A link has empty or generic source-visible text.", certainty="potential", severity="warning", wcag=["2.4.4"], location=_location(source, index, source[index:index + 120]), remediation="Write link text that identifies the destination or action in context.", verification="Review the computed accessible name and a links-only list."))
 
+    button_verification = "Review the computed accessible name and activate the button by voice."
+    for button in _elements_named(source, tags, "button"):
+        start, end = button["tag"]["end"], button["contentEnd"]
+        if not (named_by_attribute(button["tag"]["attributes"]) or _stripped_text(source[start:end]) or _alternatives_in(tags, start, end)):
+            findings.append(item("button-name", "A button has no source-visible text or accessible name.", certainty="potential", wcag=["4.1.2"], location=button["tag"]["location"], remediation="Give the button visible text, or an aria-label when it shows only an icon.", verification=button_verification))
+
+    for tag in tags:
+        name, attrs = tag["name"], tag["attributes"]
+
+        if name == "input" and attrs.get("type", "").lower() == "button" and not attrs.get("value", "").strip() and not named_by_attribute(attrs):
+            findings.append(item("button-name", "A button has no source-visible text or accessible name.", certainty="potential", wcag=["4.1.2"], location=tag["location"], remediation="Give the input a value, or an aria-label when it shows only an icon.", verification=button_verification))
+
+        if name in ("iframe", "frame") and not named_by_attribute(attrs) and attrs.get("aria-hidden") != "true" and "hidden" not in attrs:
+            findings.append(item("frame-title", "A frame has no title or other accessible name.", wcag=["4.1.2"], location=tag["location"], remediation="Add a title attribute that says what the frame contains.", verification="List the frames with a screen reader and confirm each can be told apart."))
+
+        if name == "meta" and attrs.get("name", "").lower() == "viewport":
+            content = attrs.get("content", "")
+            scalable = re.search(r"user-scalable\s*=\s*([^,;\s]+)", content, re.IGNORECASE)
+            scalable = scalable.group(1).lower() if scalable else None
+            maximum = re.search(r"maximum-scale\s*=\s*([\d.]+)", content, re.IGNORECASE | re.ASCII)
+            try:
+                maximum = float(maximum.group(1)) if maximum else None
+            except ValueError:
+                maximum = None
+            if scalable in ("no", "0") or (maximum is not None and maximum < 2):
+                findings.append(item("meta-viewport", "The viewport setting stops or limits pinch zoom.", wcag=["1.4.4"], location=tag["location"], remediation="Remove user-scalable=no and any maximum-scale below 2.", verification="Zoom the page to 200% on a phone and confirm nothing is lost."))
+
+        role = attrs.get("role", "").strip()
+        if role and not _is_templated(role) and not any(token in ARIA_ROLES or re.fullmatch(r"(doc|graphics)-[a-z]+", token) for token in role.lower().split()):
+            findings.append(item("aria-role-invalid", f"The role {json.dumps(role, ensure_ascii=False)} is not a role an author can use.", wcag=["4.1.2"], location=tag["location"], remediation="Use a native element, or a role defined in WAI-ARIA.", verification="Inspect the accessibility tree and confirm the exposed role."))
+
+        tabindex = re.match(r"\s*([+-]?[0-9]+)", attrs.get("tabindex", ""))
+        if tabindex:
+            focusable = int(tabindex.group(1)) >= 0
+        else:
+            focusable = "disabled" not in attrs and (name in ("button", "select", "textarea") or (name == "input" and attrs.get("type", "").lower() != "hidden") or (name == "a" and "href" in attrs))
+        if focusable and attrs.get("aria-hidden") == "true":
+            findings.append(item("aria-hidden-focus", "A focusable control is hidden from assistive technology with aria-hidden.", certainty="potential", wcag=["4.1.2"], location=tag["location"], remediation="Remove aria-hidden, or take the control out of the focus order while it is hidden.", verification="Tab through the page with a screen reader and confirm nothing is silent."))
+
+    for level in range(1, 7):
+        for heading in _elements_named(source, tags, f"h{level}"):
+            start, end = heading["tag"]["end"], heading["contentEnd"]
+            if not (named_by_attribute(heading["tag"]["attributes"]) or _stripped_text(source[start:end]) or _alternatives_in(tags, start, end)):
+                findings.append(item("empty-heading", "A heading has no source-visible text.", classification="advisory", certainty="potential", severity="warning", wcag=["1.3.1", "2.4.6"], location=heading["tag"]["location"], remediation="Give the heading text, or remove the heading element.", verification="Review the heading list in a screen reader."))
+
     for table in _elements_named(source, tags, "table"):
         start, end = table["tag"]["end"], table["contentEnd"]
         if not any(tag["name"] == "th" for tag in _tags_between(tags, start, end)):
@@ -387,7 +464,7 @@ def scan_source(source, target, profile=None):
         attrs = tag["attributes"]
         executable = (tag["name"] in ("audio", "video") and "autoplay" in attrs) or (tag["name"] == "meta" and attrs.get("http-equiv", "").lower() == "refresh")
         if executable:
-            manual.append(item("timing-media-control", "Source markup configures automatic media or refresh behavior that needs runtime timing review.", certainty="manual", severity="info", evidence="runtime", wcag=["2.2.1", "2.2.2"], location=tag["location"], remediation="Provide pause, stop, hide, disable, or adjustment controls as applicable.", verification="Exercise the behavior in the browser and evaluate the complete timing policy."))
+            manual.append(item("timing-media-control", "Source markup configures automatic media or refresh behavior that needs runtime timing review.", certainty="manual", severity="info", evidence="runtime", wcag=["2.2.1"] if tag["name"] == "meta" else ["1.4.2", "2.2.2"], location=tag["location"], remediation="Provide pause, stop, hide, disable, or adjustment controls as applicable.", verification="Exercise the behavior in the browser and evaluate the complete timing policy."))
 
     manual.extend(_profile_checks(profile))
     return create_report("file", target, findings, manual)

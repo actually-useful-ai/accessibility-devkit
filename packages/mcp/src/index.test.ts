@@ -27,7 +27,7 @@ it('initializes and calls every tool through an actual stdio child process', asy
     ]);
     for (const tool of listed.tools)
       expect(tool.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
-    const source = '<html lang="en"><img src="photo.png"></html>';
+    const source = '<html lang="en"><title>Page</title><img src="photo.png"></html>';
     const scan = await client.callTool({
       name: 'scan_source',
       arguments: { source, label: 'fixture' },

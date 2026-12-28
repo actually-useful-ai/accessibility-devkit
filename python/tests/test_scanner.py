@@ -3,6 +3,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from accessibility_devkit.scanner import scan_source
@@ -52,7 +53,7 @@ class ScannerTests(unittest.TestCase):
     def test_manual_checks_do_not_fail_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "manual-only.html"
-            path.write_text('<html lang="en"><main><img src="dot.png" alt=""></main></html>')
+            path.write_text('<html lang="en"><title>Page</title><main><img src="dot.png" alt=""></main></html>')
             completed = subprocess.run(
                 [
                     sys.executable,
@@ -76,7 +77,7 @@ class ScannerTests(unittest.TestCase):
             self.assertGreater(report["summary"]["manualChecks"], 0)
 
     def _rules(self, body):
-        report = scan_source(f'<html lang="en"><body>{body}</body></html>', target="page.html")
+        report = scan_source(f'<html lang="en"><title>Page</title><body>{body}</body></html>', target="page.html")
         return [finding["ruleId"] for finding in report["findings"]]
 
     def test_labels_and_names(self):
@@ -112,7 +113,7 @@ class ScannerTests(unittest.TestCase):
             self._rules('<!-- <label for="q">Search</label> --><input id="q">'), ["form-label"]
         )
         report = scan_source(
-            '<html lang="en"><body><!--\n\n-->\n<img src="x.png"></body></html>',
+            '<html lang="en"><title>Page</title><body><!--\n\n-->\n<img src="x.png"></body></html>',
             target="page.html",
         )
         self.assertEqual(report["findings"][0]["location"]["line"], 4)
@@ -129,7 +130,7 @@ class ScannerTests(unittest.TestCase):
 
     def test_duplicate_id_is_a_failure_only_when_referenced(self):
         unused = scan_source(
-            '<html lang="en"><body><p id="a">One</p><p id="a">Two</p></body></html>',
+            '<html lang="en"><title>Page</title><body><p id="a">One</p><p id="a">Two</p></body></html>',
             target="p.html",
         )["findings"]
         self.assertEqual(len(unused), 1)
@@ -138,7 +139,7 @@ class ScannerTests(unittest.TestCase):
             ("advisory", "warning", []),
         )
         used = scan_source(
-            '<html lang="en"><body><label for="a">Name</label><input id="a"><p id="a">Two</p></body></html>',
+            '<html lang="en"><title>Page</title><body><label for="a">Name</label><input id="a"><p id="a">Two</p></body></html>',
             target="p.html",
         )["findings"]
         self.assertEqual(
@@ -146,12 +147,78 @@ class ScannerTests(unittest.TestCase):
             ("normative", "error", ["1.3.1", "4.1.2"]),
         )
 
+    def _document_rules(self, source, fragment=False):
+        report = scan_source(source, target="page.html", fragment=fragment)
+        return [finding["ruleId"] for finding in report["findings"]]
+
+    def _page(self, body, head="<title>Page</title>"):
+        return f'<html lang="en"><head>{head}</head><body>{body}</body></html>'
+
+    def test_title_language_and_fragments(self):
+        rules = self._document_rules
+        self.assertEqual(rules(self._page("<p>Text</p>", "")), ["document-title"])
+        self.assertEqual(rules(self._page("<p>Text</p>", "<title> </title>")), ["document-title"])
+        self.assertEqual(rules('<html lang="english_US"><title>Page</title></html>'), ["document-language-invalid"])
+        self.assertEqual(rules('<html lang="zh-Hant-TW"><title>Page</title></html>'), [])
+        self.assertEqual(rules('<html lang="{{ locale }}"><title>Page</title></html>'), [])
+        self.assertEqual(rules("<button>Save</button>"), ["document-language", "document-title"])
+        self.assertEqual(rules("<button>Save</button>", fragment=True), [])
+        self.assertEqual(rules("<button></button>", fragment=True), ["button-name"])
+
+    def test_buttons_frames_viewport_roles_and_hidden_focus(self):
+        rules = lambda body, head="<title>Page</title>": self._document_rules(self._page(body, head))
+        self.assertEqual(rules('<button><svg></svg></button><input type="button">'), ["button-name", "button-name"])
+        self.assertEqual(
+            rules('<button aria-label="Close"><svg></svg></button><button><img src="s.png" alt="Search"></button><input type="button" value="Go">'),
+            [],
+        )
+        self.assertEqual(rules('<iframe src="a.html"></iframe>'), ["frame-title"])
+        self.assertEqual(rules('<iframe src="a.html" title="Map"></iframe>'), [])
+        viewport = lambda content: rules("", f'<title>Page</title><meta name="viewport" content="{content}">')
+        self.assertEqual(viewport("width=device-width, user-scalable=no"), ["meta-viewport"])
+        self.assertEqual(viewport("width=device-width, maximum-scale=1.0"), ["meta-viewport"])
+        self.assertEqual(viewport("width=device-width, initial-scale=1, maximum-scale=5"), [])
+        self.assertEqual(rules('<div role="buton">Go</div>'), ["aria-role-invalid"])
+        self.assertEqual(rules('<div role="doc-chapter"></div><div role="{{ role }}"></div><p role="none"></p>'), [])
+        self.assertEqual(
+            rules('<a href="/a" aria-hidden="true">A</a><div tabindex="0" aria-hidden="true"></div>'),
+            ["aria-hidden-focus", "aria-hidden-focus"],
+        )
+        self.assertEqual(rules('<div tabindex="-1" aria-hidden="true"></div>'), [])
+
+    def test_empty_heading_and_timing_criteria(self):
+        report = scan_source(self._page('<h1></h1><h2><img src="l.png" alt="Logo"></h2>'), target="page.html")
+        self.assertEqual(
+            [(f["ruleId"], f["classification"], f["severity"]) for f in report["findings"]],
+            [("empty-heading", "advisory", "warning")],
+        )
+        report = scan_source(
+            self._page('<video autoplay src="v.mp4"></video>', '<title>Page</title><meta http-equiv="refresh" content="30">'),
+            target="page.html",
+        )
+        timing = [check["wcag"] for check in report["manualChecks"] if check["ruleId"] == "timing-media-control"]
+        self.assertEqual(timing, [["2.2.1"], ["1.4.2", "2.2.2"]])
+
+    def test_columns_count_characters_and_large_pages_scan_quickly(self):
+        report = scan_source(
+            '<html lang="en"><title>Page</title>\n<p>\U0001F600\U0001F600 <img src="x.png"></p>\n\n<img src="y.png"></html>',
+            target="page.html",
+        )
+        self.assertEqual(
+            [(f["location"]["line"], f["location"]["column"]) for f in report["findings"]],
+            [(2, 7), (4, 1)],
+        )
+        source = '<html lang="en"><title>Page</title>' + '<p><img src="x.png" alt="x"></p>\n' * 40000 + "</html>"
+        started = time.perf_counter()
+        self.assertEqual(scan_source(source, target="page.html")["findings"], [])
+        self.assertLess(time.perf_counter() - started, 10)
+
     def test_scan_of_several_files_names_each_file(self):
         with tempfile.TemporaryDirectory() as directory:
             paths = []
             for name in ("first", "second"):
                 path = pathlib.Path(directory, f"{name}.html")
-                path.write_text(f'<html lang="en"><main><img src="{name}.png"></main></html>')
+                path.write_text(f'<html lang="en"><title>Page</title><main><img src="{name}.png"></main></html>')
                 paths.append(str(path))
             completed = subprocess.run(
                 [sys.executable, "-m", "accessibility_devkit", "scan", *paths, "--format", "json"],
@@ -168,7 +235,7 @@ class ScannerTests(unittest.TestCase):
     def test_cli_does_not_wait_for_input_it_was_not_asked_to_read(self):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory, "page.html")
-            path.write_text('<html lang="en"><main><p>Text</p></main></html>')
+            path.write_text('<html lang="en"><title>Page</title><main><p>Text</p></main></html>')
             process = subprocess.Popen(
                 [sys.executable, "-m", "accessibility_devkit", "scan", str(path), "--format", "json"],
                 stdin=subprocess.PIPE,

@@ -11,14 +11,17 @@ from .scanner import scan_source
 
 
 def _parse(args):
-    options = {"format": "text", "fail_on": "error", "profile": None, "level": "AA", "text_size": "normal"}
+    options = {"format": "text", "fail_on": "error", "profile": None, "level": "AA", "text_size": "normal", "fragment": False}
     positionals = []
     index = 0
     mapping = {"--format": "format", "--fail-on": "fail_on", "--profile": "profile", "--level": "level", "--text-size": "text_size"}
     allowed = {"format": ("text", "json"), "fail_on": ("error", "warning", "never"), "profile": ("cvi", "switch", "all"), "level": ("AA", "AAA"), "text_size": ("normal", "large")}
     while index < len(args):
         value = args[index]
-        if value.startswith("--"):
+        if value == "--fragment":
+            options["fragment"] = True
+            index += 1
+        elif value.startswith("--"):
             if value not in mapping or index + 1 >= len(args):
                 raise ValueError(f"Unknown or incomplete option: {value}")
             key, option = mapping[value], args[index + 1]
@@ -53,7 +56,7 @@ def _scan(positionals, options):
         raise ValueError("scan requires at least one file.")
     if any(path.startswith(("http://", "https://")) for path in positionals):
         raise ValueError("Live URLs use the maintained browser runner: npx @axe-core/cli <url>")
-    reports = [scan_source(pathlib.Path(path).read_text(), target=path, profile=options["profile"]) for path in positionals]
+    reports = [scan_source(pathlib.Path(path).read_text(), target=path, profile=options["profile"], fragment=options["fragment"]) for path in positionals]
     if len(reports) == 1:
         return reports[0]
 

@@ -53,7 +53,10 @@ describe('CLI command contract', () => {
   it('keeps manual checks from failing CI', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'a11y-scan-'));
     const path = join(directory, 'manual-only.html');
-    writeFileSync(path, '<html lang="en"><main><img src="dot.png" alt=""></main></html>');
+    writeFileSync(
+      path,
+      '<html lang="en"><title>Page</title><main><img src="dot.png" alt=""></main></html>',
+    );
 
     const result = await executeCommand(['scan', path, '--format', 'json', '--profile', 'all']);
     const report = jsonResult(result);
@@ -75,8 +78,14 @@ describe('CLI command contract', () => {
     const directory = mkdtempSync(join(tmpdir(), 'a11y-merge-'));
     const first = join(directory, 'first.html');
     const second = join(directory, 'second.html');
-    writeFileSync(first, '<html lang="en"><main><img src="a.png"></main></html>');
-    writeFileSync(second, '<html lang="en"><main><img src="b.png"></main></html>');
+    writeFileSync(
+      first,
+      '<html lang="en"><title>Page</title><main><img src="a.png"></main></html>',
+    );
+    writeFileSync(
+      second,
+      '<html lang="en"><title>Page</title><main><img src="b.png"></main></html>',
+    );
 
     const result = await executeCommand(['scan', first, second, '--format', 'json']);
     const report = JSON.parse(result.stdout) as {

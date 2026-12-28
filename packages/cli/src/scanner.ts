@@ -11,6 +11,8 @@ import {
 export interface ScanOptions {
   target: string;
   profile?: Profile;
+  /** The source is part of a page, so rules about the whole document are skipped. */
+  fragment?: boolean;
   runtime?: 'node' | 'python';
 }
 
@@ -24,33 +26,57 @@ interface TagToken {
 }
 
 // Line starts for the source being scanned, computed once. Counting newlines
-// from the top for every tag made a large page take seconds.
-let lineIndex: { source: string; starts: number[] } = { source: '', starts: [0] };
+// from the top for every tag made a large page take seconds. Characters outside
+// the Basic Multilingual Plane take two string positions here and one in
+// Python, so their positions are kept as well and columns count characters.
+let lineIndex: { source: string; starts: number[]; pairs: number[] } = {
+  source: '',
+  starts: [0],
+  pairs: [],
+};
 
-function lineStartsOf(source: string): number[] {
+function indexLines(source: string): typeof lineIndex {
   if (lineIndex.source !== source) {
     const starts = [0];
     for (let at = source.indexOf('\n'); at >= 0; at = source.indexOf('\n', at + 1)) {
       starts.push(at + 1);
     }
-    lineIndex = { source, starts };
+    const pairs = Array.from(
+      source.matchAll(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g),
+      (match) => match.index,
+    );
+    lineIndex = { source, starts, pairs };
   }
-  return lineIndex.starts;
+  return lineIndex;
+}
+
+/** How many of the sorted values are below the limit. */
+function countBelow(values: number[], limit: number): number {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (values[middle] < limit) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** The first characters of a string, never splitting one that takes two positions. */
+function firstCharacters(text: string, count: number): string {
+  return Array.from(text.slice(0, count * 2))
+    .slice(0, count)
+    .join('');
 }
 
 function locationAt(source: string, index: number, excerpt: string): SourceLocation {
-  const starts = lineStartsOf(source);
-  let low = 0;
-  let high = starts.length - 1;
-  while (low < high) {
-    const middle = (low + high + 1) >> 1;
-    if (starts[middle] <= index) low = middle;
-    else high = middle - 1;
-  }
+  const { starts, pairs } = indexLines(source);
+  const line = countBelow(starts, index + 1) - 1;
+  const start = starts[line];
   return {
-    line: low + 1,
-    column: index - starts[low] + 1,
-    excerpt: excerpt.replace(/\s+/g, ' ').trim().slice(0, 160),
+    line: line + 1,
+    column: index - start + 1 - (countBelow(pairs, index) - countBelow(pairs, start)),
+    excerpt: firstCharacters(excerpt.replace(/\s+/g, ' ').trim(), 160),
   };
 }
 
@@ -212,6 +238,23 @@ const ID_REFERENCE_ATTRIBUTES = [
 
 const LABELABLE = ['input', 'select', 'textarea', 'button', 'meter', 'output', 'progress'];
 
+// Roles an author may use: WAI-ARIA 1.2, plus the roles added in the 1.3
+// draft. Abstract roles are left out because authors must not use them.
+// Digital publishing (doc-*) and graphics (graphics-*) roles are matched by prefix.
+const ARIA_ROLES = new Set(
+  `alert alertdialog application article banner blockquote button caption cell checkbox code
+  columnheader combobox comment complementary contentinfo definition deletion dialog directory
+  document emphasis feed figure form generic grid gridcell group heading image img insertion link
+  list listbox listitem log main mark marquee math menu menubar menuitem menuitemcheckbox
+  menuitemradio meter navigation none note option paragraph presentation progressbar radio
+  radiogroup region row rowgroup rowheader scrollbar search searchbox sectionfooter sectionheader
+  separator slider spinbutton status strong subscript suggestion superscript switch tab table
+  tablist tabpanel term textbox time timer toolbar tooltip tree treegrid treeitem`.split(/\s+/),
+);
+
+/** A value a template engine fills in later cannot be judged from source. */
+const isTemplated = (value: string): boolean => /[{}<>$%]/.test(value);
+
 function manualBaseline(): ReportItem[] {
   return [
     item({
@@ -352,7 +395,25 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
   const manualChecks = manualBaseline();
 
   const root = tags.find((tag) => tag.name === 'html');
-  if (!root?.attributes.lang?.trim()) {
+  const lang = root?.attributes.lang?.trim() ?? '';
+  if (options.fragment) {
+    // A fragment has no document element to carry a language or title.
+  } else if (lang && !isTemplated(lang) && !/^[a-z]{2,3}(-[a-z0-9]{1,8})*$/i.test(lang)) {
+    findings.push(
+      item({
+        ruleId: 'document-language-invalid',
+        classification: 'normative',
+        certainty: 'detected',
+        severity: 'error',
+        evidence: 'source',
+        message: `The document language ${JSON.stringify(lang)} is not a well-formed language tag.`,
+        wcag: ['3.1.1'],
+        location: root?.location ?? { line: 1, column: 1 },
+        remediation: 'Use a BCP 47 language tag such as en, en-GB, or zh-Hant.',
+        verification: 'Confirm a screen reader switches to the intended voice for the page.',
+      }),
+    );
+  } else if (!lang) {
     findings.push(
       item({
         ruleId: 'document-language',
@@ -368,6 +429,26 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
           'Inspect the accessibility tree and confirm language changes are also marked.',
       }),
     );
+  }
+
+  if (!options.fragment) {
+    const title = elementsNamed(source, tags, 'title')[0];
+    if (!title || !strippedText(source.slice(title.tag.end, title.contentEnd))) {
+      findings.push(
+        item({
+          ruleId: 'document-title',
+          classification: 'normative',
+          certainty: 'detected',
+          severity: 'error',
+          evidence: 'source',
+          message: 'The document has no title.',
+          wcag: ['2.4.2'],
+          location: title?.tag.location ?? root?.location ?? { line: 1, column: 1 },
+          remediation: 'Add a title element that names the page and, where useful, the site.',
+          verification: 'Confirm the title identifies the page in a tab list and a history list.',
+        }),
+      );
+    }
   }
 
   const allIds = new Set(tags.map((tag) => tag.attributes.id).filter(Boolean));
@@ -585,12 +666,182 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
           location: locationAt(
             source,
             link.tag.index,
-            source.slice(link.tag.index, link.tag.index + 120),
+            firstCharacters(source.slice(link.tag.index, link.tag.index + 240), 120),
           ),
           remediation: 'Write link text that identifies the destination or action in context.',
           verification: 'Review the computed accessible name and a links-only list.',
         }),
       );
+    }
+  }
+
+  for (const button of elementsNamed(source, tags, 'button')) {
+    const { attributes } = button.tag;
+    const name =
+      namedByAttribute(attributes) ||
+      strippedText(source.slice(button.tag.end, button.contentEnd)) ||
+      alternativesIn(tags, button.tag.end, button.contentEnd);
+    if (!name) {
+      findings.push(
+        item({
+          ruleId: 'button-name',
+          classification: 'normative',
+          certainty: 'potential',
+          severity: 'error',
+          evidence: 'source',
+          message: 'A button has no source-visible text or accessible name.',
+          wcag: ['4.1.2'],
+          location: button.tag.location,
+          remediation: 'Give the button visible text, or an aria-label when it shows only an icon.',
+          verification: 'Review the computed accessible name and activate the button by voice.',
+        }),
+      );
+    }
+  }
+
+  for (const tag of tags) {
+    const { name, attributes } = tag;
+
+    if (
+      name === 'input' &&
+      attributes.type?.toLowerCase() === 'button' &&
+      !attributes.value?.trim() &&
+      !namedByAttribute(attributes)
+    ) {
+      findings.push(
+        item({
+          ruleId: 'button-name',
+          classification: 'normative',
+          certainty: 'potential',
+          severity: 'error',
+          evidence: 'source',
+          message: 'A button has no source-visible text or accessible name.',
+          wcag: ['4.1.2'],
+          location: tag.location,
+          remediation: 'Give the input a value, or an aria-label when it shows only an icon.',
+          verification: 'Review the computed accessible name and activate the button by voice.',
+        }),
+      );
+    }
+
+    if (
+      (name === 'iframe' || name === 'frame') &&
+      !namedByAttribute(attributes) &&
+      attributes['aria-hidden'] !== 'true' &&
+      !Object.hasOwn(attributes, 'hidden')
+    ) {
+      findings.push(
+        item({
+          ruleId: 'frame-title',
+          classification: 'normative',
+          certainty: 'detected',
+          severity: 'error',
+          evidence: 'source',
+          message: 'A frame has no title or other accessible name.',
+          wcag: ['4.1.2'],
+          location: tag.location,
+          remediation: 'Add a title attribute that says what the frame contains.',
+          verification: 'List the frames with a screen reader and confirm each can be told apart.',
+        }),
+      );
+    }
+
+    if (name === 'meta' && attributes.name?.toLowerCase() === 'viewport') {
+      const content = attributes.content ?? '';
+      const scalable = /user-scalable\s*=\s*([^,;\s]+)/i.exec(content)?.[1]?.toLowerCase();
+      const maximum = Number(/maximum-scale\s*=\s*([\d.]+)/i.exec(content)?.[1] ?? Number.NaN);
+      if (scalable === 'no' || scalable === '0' || maximum < 2) {
+        findings.push(
+          item({
+            ruleId: 'meta-viewport',
+            classification: 'normative',
+            certainty: 'detected',
+            severity: 'error',
+            evidence: 'source',
+            message: 'The viewport setting stops or limits pinch zoom.',
+            wcag: ['1.4.4'],
+            location: tag.location,
+            remediation: 'Remove user-scalable=no and any maximum-scale below 2.',
+            verification: 'Zoom the page to 200% on a phone and confirm nothing is lost.',
+          }),
+        );
+      }
+    }
+
+    const role = attributes.role?.trim() ?? '';
+    if (
+      role &&
+      !isTemplated(role) &&
+      !role
+        .toLowerCase()
+        .split(/\s+/)
+        .some((token) => ARIA_ROLES.has(token) || /^(doc|graphics)-[a-z]+$/.test(token))
+    ) {
+      findings.push(
+        item({
+          ruleId: 'aria-role-invalid',
+          classification: 'normative',
+          certainty: 'detected',
+          severity: 'error',
+          evidence: 'source',
+          message: `The role ${JSON.stringify(role)} is not a role an author can use.`,
+          wcag: ['4.1.2'],
+          location: tag.location,
+          remediation: 'Use a native element, or a role defined in WAI-ARIA.',
+          verification: 'Inspect the accessibility tree and confirm the exposed role.',
+        }),
+      );
+    }
+
+    const tabindex = Number.parseInt(attributes.tabindex ?? '', 10);
+    const focusable =
+      tabindex >= 0 ||
+      (Number.isNaN(tabindex) &&
+        !Object.hasOwn(attributes, 'disabled') &&
+        (['button', 'select', 'textarea'].includes(name) ||
+          (name === 'input' && attributes.type?.toLowerCase() !== 'hidden') ||
+          (name === 'a' && Object.hasOwn(attributes, 'href'))));
+    if (focusable && attributes['aria-hidden'] === 'true') {
+      findings.push(
+        item({
+          ruleId: 'aria-hidden-focus',
+          classification: 'normative',
+          certainty: 'potential',
+          severity: 'error',
+          evidence: 'source',
+          message: 'A focusable control is hidden from assistive technology with aria-hidden.',
+          wcag: ['4.1.2'],
+          location: tag.location,
+          remediation:
+            'Remove aria-hidden, or take the control out of the focus order while it is hidden.',
+          verification: 'Tab through the page with a screen reader and confirm nothing is silent.',
+        }),
+      );
+    }
+  }
+
+  for (const level of [1, 2, 3, 4, 5, 6]) {
+    for (const heading of elementsNamed(source, tags, `h${level}`)) {
+      const name =
+        namedByAttribute(heading.tag.attributes) ||
+        strippedText(source.slice(heading.tag.end, heading.contentEnd)) ||
+        alternativesIn(tags, heading.tag.end, heading.contentEnd);
+      if (!name) {
+        findings.push(
+          item({
+            ruleId: 'empty-heading',
+            classification: 'advisory',
+            certainty: 'potential',
+            severity: 'warning',
+            evidence: 'source',
+            message: 'A heading has no source-visible text.',
+            wcag: ['1.3.1', '2.4.6'],
+            location: heading.tag.location,
+            remediation: 'Give the heading text, or remove the heading element.',
+            verification: 'Review the heading list in a screen reader.',
+          }),
+        );
+      }
     }
   }
 
@@ -612,7 +863,7 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
           location: locationAt(
             source,
             table.tag.index,
-            source.slice(table.tag.index, Math.min(table.end, table.tag.index + 120)),
+            firstCharacters(source.slice(table.tag.index, table.end), 120),
           ),
           remediation:
             'For data tables, add correctly scoped headers and a useful caption when needed.',
@@ -666,7 +917,9 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
           evidence: 'runtime',
           message:
             'Source markup configures automatic media or refresh behavior that needs runtime timing review.',
-          wcag: ['2.2.1', '2.2.2'],
+          // Sound that starts by itself is 1.4.2 and moving pictures 2.2.2; a
+          // timed refresh is a time limit, 2.2.1.
+          wcag: tag.name === 'meta' ? ['2.2.1'] : ['1.4.2', '2.2.2'],
           location: tag.location,
           remediation: 'Provide pause, stop, hide, disable, or adjustment controls as applicable.',
           verification:

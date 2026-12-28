@@ -40,6 +40,7 @@ interface ParsedArguments {
   format: OutputFormat;
   failOn: FailOn;
   profile?: Profile;
+  fragment?: boolean;
   level: ContrastLevel;
   textSize: TextSize;
 }
@@ -56,7 +57,9 @@ function parseArguments(args: string[]): ParsedArguments {
   for (let index = 0; index < args.length; index += 1) {
     const value = args[index];
     const next = args[index + 1];
-    if (value === '--format' && next) {
+    if (value === '--fragment') {
+      parsed.fragment = true;
+    } else if (value === '--format' && next) {
       if (!['text', 'json'].includes(next)) throw new TypeError('--format must be text or json.');
       parsed.format = next as OutputFormat;
       index += 1;
@@ -181,7 +184,11 @@ function scanCommand(positionals: string[], options: ParsedArguments): Accessibi
     throw new TypeError('Live URLs use the maintained browser runner: npx @axe-core/cli <url>');
   }
   const reports = positionals.map((path) =>
-    scanSource(readFileSync(path, 'utf8'), { target: path, profile: options.profile }),
+    scanSource(readFileSync(path, 'utf8'), {
+      target: path,
+      profile: options.profile,
+      fragment: options.fragment,
+    }),
   );
   return reports.length === 1 ? reports[0] : mergeScans(reports, positionals);
 }

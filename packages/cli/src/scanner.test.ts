@@ -75,7 +75,8 @@ describe('static scanning', () => {
 });
 
 describe('names and labels', () => {
-  const page = (body: string): string => `<html lang="en"><body>${body}</body></html>`;
+  const page = (body: string): string =>
+    `<html lang="en"><title>Page</title><body>${body}</body></html>`;
   const rules = (body: string): string[] =>
     ruleIds(scanSource(page(body), { target: 'page.html' }).findings);
 
@@ -172,5 +173,109 @@ describe('names and labels', () => {
       severity: 'error',
       wcag: ['1.3.1', '4.1.2'],
     });
+  });
+});
+
+describe('document and control rules', () => {
+  const page = (body: string, head = '<title>Page</title>'): string =>
+    `<html lang="en"><head>${head}</head><body>${body}</body></html>`;
+  const rules = (source: string, fragment = false): string[] =>
+    ruleIds(scanSource(source, { target: 'page.html', fragment }).findings);
+
+  it('reports a missing or empty title and a malformed language', () => {
+    expect(rules(page('<p>Text</p>', ''))).toEqual(['document-title']);
+    expect(rules(page('<p>Text</p>', '<title> </title>'))).toEqual(['document-title']);
+    expect(rules('<html lang="english_US"><title>Page</title></html>')).toEqual([
+      'document-language-invalid',
+    ]);
+    expect(rules('<html lang="zh-Hant-TW"><title>Page</title></html>')).toEqual([]);
+    expect(rules('<html lang="{{ locale }}"><title>Page</title></html>')).toEqual([]);
+  });
+
+  it('skips whole-document rules for a fragment', () => {
+    expect(rules('<button>Save</button>')).toEqual(['document-language', 'document-title']);
+    expect(rules('<button>Save</button>', true)).toEqual([]);
+    expect(rules('<button></button>', true)).toEqual(['button-name']);
+  });
+
+  it('reports buttons and frames without a name', () => {
+    expect(rules(page('<button><svg></svg></button><input type="button">'))).toEqual([
+      'button-name',
+      'button-name',
+    ]);
+    expect(
+      rules(
+        page(
+          '<button aria-label="Close"><svg></svg></button><button><img src="s.png" alt="Search"></button><input type="button" value="Go">',
+        ),
+      ),
+    ).toEqual([]);
+    expect(rules(page('<iframe src="a.html"></iframe>'))).toEqual(['frame-title']);
+    expect(rules(page('<iframe src="a.html" title="Map"></iframe>'))).toEqual([]);
+  });
+
+  it('reports a viewport that stops zoom', () => {
+    const viewport = (content: string): string[] =>
+      rules(page('', `<title>Page</title><meta name="viewport" content="${content}">`));
+    expect(viewport('width=device-width, user-scalable=no')).toEqual(['meta-viewport']);
+    expect(viewport('width=device-width, maximum-scale=1.0')).toEqual(['meta-viewport']);
+    expect(viewport('width=device-width, initial-scale=1, maximum-scale=5')).toEqual([]);
+  });
+
+  it('reports roles that do not exist and focusable controls hidden from assistive technology', () => {
+    expect(rules(page('<div role="buton">Go</div>'))).toEqual(['aria-role-invalid']);
+    expect(
+      rules(page('<div role="doc-chapter"></div><div role="{{ role }}"></div><p role="none"></p>')),
+    ).toEqual([]);
+    expect(
+      rules(
+        page('<a href="/a" aria-hidden="true">A</a><div tabindex="0" aria-hidden="true"></div>'),
+      ),
+    ).toEqual(['aria-hidden-focus', 'aria-hidden-focus']);
+    expect(rules(page('<div tabindex="-1" aria-hidden="true"></div>'))).toEqual([]);
+  });
+
+  it('reports an empty heading as advisory', () => {
+    const report = scanSource(page('<h1></h1><h2><img src="l.png" alt="Logo"></h2>'), {
+      target: 'page.html',
+    });
+    expect(report.findings).toHaveLength(1);
+    expect(report.findings[0]).toMatchObject({
+      ruleId: 'empty-heading',
+      classification: 'advisory',
+      severity: 'warning',
+    });
+  });
+
+  it('files autoplaying media under audio control and a timed refresh under timing', () => {
+    const report = scanSource(
+      page(
+        '<video autoplay src="v.mp4"></video>',
+        '<title>Page</title><meta http-equiv="refresh" content="30">',
+      ),
+      { target: 'page.html' },
+    );
+    const timing = report.manualChecks.filter((check) => check.ruleId === 'timing-media-control');
+    expect(timing.map((check) => check.wcag)).toEqual([['2.2.1'], ['1.4.2', '2.2.2']]);
+  });
+});
+
+describe('locations', () => {
+  it('counts a column in characters, including ones outside the Basic Multilingual Plane', () => {
+    const report = scanSource(
+      '<html lang="en"><title>Page</title>\n<p>\u{1F600}\u{1F600} <img src="x.png"></p>\n\n<img src="y.png"></html>',
+      { target: 'page.html' },
+    );
+    expect(report.findings.map((finding) => finding.location)).toMatchObject([
+      { line: 2, column: 7 },
+      { line: 4, column: 1 },
+    ]);
+  });
+
+  it('scans a page with tens of thousands of tags quickly', () => {
+    const source = `<html lang="en"><title>Page</title>${'<p><img src="x.png" alt="x"></p>\n'.repeat(40000)}</html>`;
+    const started = performance.now();
+    expect(scanSource(source, { target: 'page.html' }).findings).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
