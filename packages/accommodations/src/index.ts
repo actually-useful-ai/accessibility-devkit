@@ -109,27 +109,31 @@ export function applyTextSpacingTest(
   element: HTMLElement,
   options: TextSpacingTestOptions = {},
 ): () => void {
-  const previous = {
-    lineHeight: element.style.lineHeight,
-    letterSpacing: element.style.letterSpacing,
-    wordSpacing: element.style.wordSpacing,
-  };
+  // The test overrides the author's values, so every element inside is set
+  // too. Setting only the container would leave a child with its own
+  // line-height or letter-spacing untouched and hide a real failure.
+  const targets = [element, ...Array.from(element.querySelectorAll<HTMLElement>('*'))].filter(
+    (target) => 'style' in target,
+  );
+  const previous = targets.map((target) => target.getAttribute('style'));
   const paragraphs = Array.from(
     element.querySelectorAll<HTMLElement>(options.paragraphSelector ?? 'p'),
   );
-  const paragraphSpacing = paragraphs.map((paragraph) => paragraph.style.marginBlockEnd);
 
-  element.style.lineHeight = options.lineHeight ?? '1.5';
-  element.style.letterSpacing = options.letterSpacing ?? '0.12em';
-  element.style.wordSpacing = options.wordSpacing ?? '0.16em';
-  for (const paragraph of paragraphs) {
-    paragraph.style.marginBlockEnd = options.paragraphSpacing ?? '2em';
+  for (const { style } of targets) {
+    style.setProperty('line-height', options.lineHeight ?? '1.5', 'important');
+    style.setProperty('letter-spacing', options.letterSpacing ?? '0.12em', 'important');
+    style.setProperty('word-spacing', options.wordSpacing ?? '0.16em', 'important');
+  }
+  for (const { style } of paragraphs) {
+    style.setProperty('margin-block-end', options.paragraphSpacing ?? '2em', 'important');
   }
 
   return () => {
-    Object.assign(element.style, previous);
-    paragraphs.forEach((paragraph, index) => {
-      paragraph.style.marginBlockEnd = paragraphSpacing[index];
+    targets.forEach((target, index) => {
+      const value = previous[index];
+      if (value === null) target.removeAttribute('style');
+      else target.setAttribute('style', value);
     });
   };
 }

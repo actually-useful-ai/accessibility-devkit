@@ -58,7 +58,7 @@ const restore = applyTextSpacingTest(article);
 restore();
 ```
 
-WCAG 1.4.12 requires content to survive the override. It does not require authors to apply these values by default, so this function never returns a conformance result.
+The override is set on the element and everything inside it, over any spacing the author set there. WCAG 1.4.12 requires content to survive the override. It does not require authors to apply these values by default, so this function never returns a conformance result.
 
 Motion preferences live only in [`@accessibility-devkit/motion`](../motion).
 
