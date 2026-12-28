@@ -38,7 +38,7 @@ findUndersizedTargets(document.body).forEach((el) => el.classList.add('too-small
 
 ### makePointerCancellable
 
-Fires an action on pointer _up_ over the target, and cancels if the pointer leaves before release — so a mis-press can be aborted by sliding off.
+Fires an action on pointer _up_ over the target, and cancels if the pointer leaves before release — so a mis-press can be aborted by sliding off. Only the primary button, a touch, or a pen starts a press. Enter and Space on a native button still run the action, because a click that arrives without a pointer press is accepted.
 
 ```ts
 import { makePointerCancellable } from '@accessibility-devkit/motor';
@@ -47,11 +47,11 @@ const stop = makePointerCancellable(deleteButton, () => remove());
 // later: stop();
 ```
 
-## Dragging Alternative (WCAG 2.5.7)
+## Keyboard Alternative to Dragging (WCAG 2.1.1)
 
 ### makeKeyboardDraggable
 
-Adds a keyboard path to any drag interaction. Arrow keys on the focused handle emit single-step moves; Enter or Space commits.
+Adds a keyboard path to any drag interaction. Arrow keys on the focused handle emit single-step moves; Enter or Space commits. This does not meet Dragging Movements (2.5.7), which also needs a way to do the same thing with a single pointer and no dragging, such as move buttons.
 
 ```ts
 import { makeKeyboardDraggable } from '@accessibility-devkit/motor';

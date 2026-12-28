@@ -49,6 +49,21 @@ describe('target size', () => {
 
     expect(undersized.map((el) => el.id)).toEqual(['small']);
   });
+
+  it('checks summaries and the less common widget roles', () => {
+    document.body.innerHTML = `
+      <details><summary id="summary">More</summary></details>
+      <div id="slider" role="slider"></div>
+      <div id="option" role="option"></div>
+      <div id="check" role="menuitemcheckbox"></div>
+      <div id="radio" role="menuitemradio"></div>
+      <div id="tree" role="treeitem"></div>
+    `;
+    const ids = ['summary', 'slider', 'option', 'check', 'radio', 'tree'];
+    for (const id of ids) sizeOf(document.querySelector(`#${id}`)!, 10, 10);
+
+    expect(findUndersizedTargets(document.body).map((el) => el.id)).toEqual(ids);
+  });
 });
 
 describe('pointer cancellation', () => {
@@ -76,7 +91,61 @@ describe('pointer cancellation', () => {
 
     el.dispatchEvent(new Event('pointerdown'));
     el.dispatchEvent(new Event('pointerup'));
+    el.click();
     expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('runs the action for a click that has no pointer press, as Enter and Space send', () => {
+    const el = document.createElement('button');
+    document.body.appendChild(el);
+    const onActivate = vi.fn();
+    makePointerCancellable(el, onActivate);
+
+    el.dispatchEvent(new MouseEvent('click', { detail: 0 }));
+    expect(onActivate).toHaveBeenCalledTimes(1);
+
+    // A press that was cancelled by sliding off must not swallow the next key press.
+    el.dispatchEvent(new Event('pointerdown'));
+    el.dispatchEvent(new Event('pointerleave'));
+    el.dispatchEvent(new MouseEvent('click', { detail: 0 }));
+    expect(onActivate).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts a press and the click it produces once', () => {
+    const el = document.createElement('button');
+    document.body.appendChild(el);
+    const onActivate = vi.fn();
+    makePointerCancellable(el, onActivate);
+
+    el.dispatchEvent(new Event('pointerdown'));
+    el.dispatchEvent(new Event('pointerup'));
+    el.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+    expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a press that starts with a secondary button', () => {
+    const el = document.createElement('button');
+    document.body.appendChild(el);
+    const onActivate = vi.fn();
+    makePointerCancellable(el, onActivate);
+
+    el.dispatchEvent(new MouseEvent('pointerdown', { button: 2 }));
+    el.dispatchEvent(new MouseEvent('pointerup', { button: 2 }));
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('gives up the pointer capture that touch takes, so sliding off can cancel', () => {
+    const el = document.createElement('button');
+    document.body.appendChild(el);
+    el.hasPointerCapture = () => true;
+    el.releasePointerCapture = vi.fn();
+    makePointerCancellable(el, vi.fn());
+
+    const down = new Event('pointerdown');
+    Object.defineProperty(down, 'pointerId', { value: 7 });
+    el.dispatchEvent(down);
+
+    expect(el.releasePointerCapture).toHaveBeenCalledWith(7);
   });
 });
 
@@ -112,6 +181,14 @@ describe('keyboard drag alternative', () => {
 });
 
 describe('tremor tolerance', () => {
+  it('rejects a missing interval or delay instead of guessing one', () => {
+    const el = document.createElement('button');
+    // @ts-expect-error the interval is required
+    expect(() => preventRapidRepeat(vi.fn())).toThrow(RangeError);
+    // @ts-expect-error the delay is required
+    expect(() => createDwellActivation(el, { onActivate: vi.fn() })).toThrow(RangeError);
+  });
+
   it('drops repeat calls inside the interval and allows them after it', () => {
     vi.useFakeTimers();
     const handler = vi.fn();

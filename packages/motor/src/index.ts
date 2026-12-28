@@ -29,6 +29,7 @@ const INTERACTIVE_SELECTOR = [
   'input:not([type="hidden"])',
   'select',
   'textarea',
+  'summary',
   '[role="button"]',
   '[role="link"]',
   '[role="checkbox"]',
@@ -36,6 +37,11 @@ const INTERACTIVE_SELECTOR = [
   '[role="switch"]',
   '[role="tab"]',
   '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="option"]',
+  '[role="slider"]',
+  '[role="treeitem"]',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
@@ -110,6 +116,12 @@ export function findUndersizedTargets(
  * release. This lets a person who presses the wrong control slide off it to
  * abort, satisfying the up-event and abort requirements of WCAG 2.5.2.
  *
+ * Only the primary button, a touch, or a pen contact starts a press. Clicks
+ * that arrive without a pointer press, such as Enter or Space on a button or
+ * activation by assistive technology, also run the action, so the control
+ * stays operable from the keyboard (WCAG 2.1.1). An element that is not a
+ * native button or link still needs its own key handling to produce a click.
+ *
  * @param element - The element to activate
  * @param onActivate - Called when a completed press-and-release occurs on the element
  * @returns A cleanup function that removes the listeners
@@ -125,9 +137,20 @@ export function makePointerCancellable(
   onActivate: (event: PointerEvent) => void,
 ): () => void {
   let armed = false;
+  // True from a pointer press until the click it produces, so that click is not counted twice.
+  let pressed = false;
 
-  const onPointerDown = (): void => {
-    armed = true;
+  const onPointerDown = (event: PointerEvent): void => {
+    pressed = true;
+    armed = !event.button; // primary button, touch, or pen contact only
+    // Touch captures the pointer, which would hold back pointerleave until after release.
+    if (
+      event.pointerId !== undefined &&
+      typeof element.hasPointerCapture === 'function' &&
+      element.hasPointerCapture(event.pointerId)
+    ) {
+      element.releasePointerCapture(event.pointerId);
+    }
   };
   const onPointerUp = (event: PointerEvent): void => {
     if (armed) onActivate(event);
@@ -136,22 +159,30 @@ export function makePointerCancellable(
   const disarm = (): void => {
     armed = false;
   };
+  const onClick = (event: MouseEvent): void => {
+    // A click with no click count comes from the keyboard or a script, never from a press.
+    const fromPress = pressed && event.detail !== 0;
+    pressed = false;
+    if (!fromPress) onActivate(event as PointerEvent);
+  };
 
   element.addEventListener('pointerdown', onPointerDown);
   element.addEventListener('pointerup', onPointerUp);
   element.addEventListener('pointerleave', disarm);
   element.addEventListener('pointercancel', disarm);
+  element.addEventListener('click', onClick);
 
   return () => {
     element.removeEventListener('pointerdown', onPointerDown);
     element.removeEventListener('pointerup', onPointerUp);
     element.removeEventListener('pointerleave', disarm);
     element.removeEventListener('pointercancel', disarm);
+    element.removeEventListener('click', onClick);
   };
 }
 
 // ============================================================
-// Dragging Alternative (WCAG 2.5.7)
+// Keyboard Alternative to Dragging (WCAG 2.1.1)
 // ============================================================
 
 /** A movement emitted by the keyboard drag alternative. */
@@ -170,9 +201,13 @@ export interface KeyboardDraggableOptions {
 }
 
 /**
- * Adds a keyboard alternative to a drag interaction (WCAG 2.5.7). Arrow keys
+ * Adds a keyboard alternative to a drag interaction (WCAG 2.1.1). Arrow keys
  * on the focused handle emit single-step moves; Enter or Space commits. Use it
  * to make anything reorderable, resizable, or repositionable without a pointer.
+ *
+ * This does not meet Dragging Movements (WCAG 2.5.7), which is assessed
+ * separately and needs a way to do the same thing with a single pointer and no
+ * dragging, such as move buttons.
  *
  * The handle is made focusable (tabindex `0`) if it is not already.
  *
@@ -245,7 +280,7 @@ export function makeKeyboardDraggable(
  *
  * @example
  * ```ts
- * button.addEventListener('click', preventRapidRepeat(submit));
+ * button.addEventListener('click', preventRapidRepeat(submit, 500));
  * ```
  */
 export function preventRapidRepeat<A extends unknown[]>(
@@ -283,7 +318,7 @@ export interface DwellActivationOptions {
  *
  * @example
  * ```ts
- * const stop = createDwellActivation(playButton, { onActivate: () => play() });
+ * const stop = createDwellActivation(playButton, { delayMs: 800, onActivate: () => play() });
  * ```
  */
 export function createDwellActivation(
