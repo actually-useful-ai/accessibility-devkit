@@ -179,7 +179,7 @@ The published packages include a [portable core](./packages/core) and [CLI](./pa
 | ---------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------- |
 | Automated checks and pipeline reporting                                | [`audit`](./packages/audit)                   | axe-core audits, report formatting, ESLint configuration                      |
 | Focus, keyboard behavior, dialogs, menus, and status messages          | [`components`](./packages/components)         | focus traps, roving tabindex, skip links, live regions                        |
-| Contrast, color perception, text spacing, and system preferences       | [`accommodations`](./packages/accommodations) | contrast checks, color adjustment, reduced-motion detection                   |
+| Contrast, color perception, text spacing, and system preferences       | [`accommodations`](./packages/accommodations) | contrast checks, color adjustment, forced-colors detection, reflow review     |
 | Small targets, drag-only controls, and repeated accidental input       | [`motor`](./packages/motor)                   | target-size checks, pointer cancellation, keyboard dragging, tremor tolerance |
 | Time pressure, repeated entry, blocked paste, and irreversible actions | [`cognitive`](./packages/cognitive)           | timeout warnings, field memory, authentication checks, undo                   |
 | Hard-to-read text and unexplained abbreviations                        | [`language`](./packages/language)             | readability scores, long-sentence flags, abbreviation annotation              |

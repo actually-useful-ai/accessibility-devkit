@@ -40,7 +40,7 @@ findComplexWords(text, 4); // distinct words of 4+ syllables
 
 ### annotateAbbreviations
 
-Wraps the first occurrence of each term in an `<abbr title>` so its expansion is available to everyone. Existing `<abbr>` elements, and the contents of `<script>`, `<style>` and `<textarea>`, are left untouched.
+Wraps the first occurrence of each term in an `<abbr title>` so browsers and assistive technology can read its expansion. A `title` is shown only on mouse hover, so it does not reach keyboard or touch users; also write the expansion out at first use or link a glossary (WCAG 3.1.4). Existing `<abbr>` elements, and the contents of `<script>`, `<style>` and `<textarea>`, are left untouched.
 
 ```ts
 import { annotateAbbreviations } from '@accessibility-devkit/language';

@@ -18,7 +18,7 @@ Start from the core review (native semantics, keyboard and focus, names and role
 
 ## Review lens
 
-- **Flash safety first.** No content flashes more than three times per second (WCAG 2.3.1). Meter any strobe, muzzle flash, screen shake, or rapid palette cycle before shipping it, and provide a photosensitivity warning and a reduced-flash toggle.
+- **Flash safety first.** Keep every effect to three flashes per second or fewer. WCAG 2.3.1 (Level A) also permits faster flashing that stays below the general and red flash thresholds, but area and brightness are hard to guarantee across screens, so treat three as the ceiling; that is what 2.3.2 (Level AAA) requires. Meter any strobe, muzzle flash, screen shake, or rapid palette cycle before shipping it, and provide a photosensitivity warning and a reduced-flash toggle.
 - **Full input operability.** Every action works from the keyboard and a single input method. Nothing depends on a mouse path, a multi-key chord, rapid mashing, or a gesture with no alternative. Controls are remappable, and the game can be paused at any time.
 - **Adjustable timing.** Time limits are extendable, adjustable, or off. Quick-time events have an alternative.
 - **Captions and cues.** Dialogue and meaningful non-speech audio (an approaching enemy, a low-health alarm) have captions and a visual signal. Do not encode required information in sound or color alone.

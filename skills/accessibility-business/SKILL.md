@@ -18,10 +18,10 @@ Start from the core review, then apply the priorities below.
 
 ## Review lens
 
-- **Never re-ask for what was given.** Information a person already entered in a process is remembered or auto-filled (WCAG 3.3.7), and passwords are never persisted.
-- **Warn before timeout, and let people extend.** Session limits have a warning and an extension path (2.2.1 / 2.2.6); data survives a timeout where feasible.
+- **Never re-ask for what was given.** Information a person already entered in the same process is filled in or offered for selection (WCAG 3.3.7), and passwords are never persisted. The criterion allows asking again when security requires it, such as re-authentication before changing credentials, when the earlier value is no longer valid, or when re-entry is essential.
+- **Warn before timeout, and let people extend.** A time limit can be turned off, adjusted to at least ten times its length, or extended from a warning that gives at least 20 seconds and can be used at least ten times (2.2.1). Separately, tell people up front how long inactivity lasts before data is lost, unless data is kept for 20 hours or more (2.2.6, Level AAA). Data survives a timeout where feasible.
 - **Authentication without a memory test.** Paste works in credential and code fields, `autocomplete` is set, and no step demands transcription or a puzzle with no alternative (3.3.8).
-- **Reversible, recoverable actions.** Consequential actions (delete, submit, pay) are reviewable and reversible, with clear, specific error recovery (3.3.4 / 3.3.6).
+- **Reversible, recoverable actions.** Legal, financial, and data-changing submissions are reversible, or checked for errors with a chance to correct them, or reviewed and confirmed before they are final; one of the three is the requirement (3.3.4, and 3.3.6 at Level AAA for all submissions). Offering more than one is a stronger product policy. Error recovery is clear and specific.
 - **Plain language.** Instructions, errors, and policy text read at a reasonable level; jargon and abbreviations are expanded.
 - **Consistent conformance.** The same patterns pass across the app, and the evidence is recorded per the verification matrix.
 

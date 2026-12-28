@@ -57,7 +57,7 @@ checkoutForm.addEventListener('submit', () => memory.clear());
 
 ### allowPaste
 
-Re-enables pasting into a field that wrongly blocks it, so password managers and manual copy keep working.
+Re-enables pasting into a field that wrongly blocks it, so password managers and manual copy keep working. It overrides blockers on the field itself. A handler that cancels paste earlier, in the capture phase on an ancestor or the document, has already run and has to be removed at its source; paste into the field to confirm.
 
 ```ts
 import { allowPaste } from '@accessibility-devkit/cognitive';

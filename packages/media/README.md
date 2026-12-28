@@ -64,7 +64,7 @@ Associates a transcript element with a player through `aria-details`, so assisti
 ```ts
 import { addTranscriptLink, linkTranscript } from '@accessibility-devkit/media';
 
-const transcript = document.querySelector('#episode-transcript')!;
+const transcript = document.querySelector<HTMLElement>('#episode-transcript')!;
 linkTranscript(video, transcript);
 addTranscriptLink(video, transcript, 'Transcript of the keynote');
 ```
