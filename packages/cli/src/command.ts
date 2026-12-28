@@ -138,12 +138,20 @@ function formatText(value: AccessibilityReport): string {
     `Accessibility Devkit — ${value.target.value}`,
     `${value.summary.findings} finding(s), ${value.summary.manualChecks} manual check(s)`,
   ];
+  const located = (entry: ReportItem, prefix: string): string[] => [
+    `${prefix}${entry.ruleId}: ${entry.message}`,
+    ...(entry.location
+      ? [
+          `    line ${entry.location.line}, column ${entry.location.column}: ${entry.location.excerpt ?? ''}`.trimEnd(),
+        ]
+      : []),
+  ];
   for (const finding of value.findings) {
-    lines.push(`[${finding.severity.toUpperCase()}] ${finding.ruleId}: ${finding.message}`);
+    lines.push(...located(finding, `[${finding.severity.toUpperCase()}] `));
   }
   if (value.manualChecks.length) {
     lines.push('Manual verification still required:');
-    for (const check of value.manualChecks) lines.push(`- ${check.ruleId}: ${check.message}`);
+    for (const check of value.manualChecks) lines.push(...located(check, '- '));
   }
   return `${lines.join('\n')}\n`;
 }

@@ -119,7 +119,9 @@ function blankSpans(source: string, names: string[], comments: boolean): string 
       continue;
     }
     result +=
-      source.slice(copied, match.index) + source.slice(match.index, end).replace(/[^\n]/g, ' ');
+      source.slice(copied, match.index) +
+      // Surrogates are kept so a column after the blanked text still counts characters.
+      source.slice(match.index, end).replace(/[^\n\uD800-\uDFFF]/g, ' ');
     copied = end;
     opener.lastIndex = end;
   }
@@ -646,6 +648,8 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
 
   for (const link of elementsNamed(source, tags, 'a')) {
     const { attributes } = link.tag;
+    // Without href an anchor is a placeholder or a named target, not a link.
+    if (!Object.hasOwn(attributes, 'href')) continue;
     if (attributes['aria-labelledby']?.split(/\s+/).some((id) => allIds.has(id))) continue;
     const name =
       attributes['aria-label']?.trim() ||

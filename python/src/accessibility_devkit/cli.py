@@ -35,12 +35,27 @@ def _parse(args):
     return positionals, options
 
 
+def _number(value):
+    """Write a whole number without a trailing .0, as the Node CLI does."""
+    return int(value) if float(value).is_integer() else value
+
+
+def _located(entry, prefix):
+    lines = [f"{prefix}{entry['ruleId']}: {entry['message']}"]
+    location = entry.get("location")
+    if location:
+        lines.append(f"    line {location['line']}, column {location['column']}: {location.get('excerpt') or ''}".rstrip())
+    return lines
+
+
 def _text(report):
     lines = [f"Accessibility Devkit — {report['target']['value']}", f"{report['summary']['findings']} finding(s), {report['summary']['manualChecks']} manual check(s)"]
-    lines.extend(f"[{finding['severity'].upper()}] {finding['ruleId']}: {finding['message']}" for finding in report["findings"])
+    for finding in report["findings"]:
+        lines.extend(_located(finding, f"[{finding['severity'].upper()}] "))
     if report["manualChecks"]:
         lines.append("Manual verification still required:")
-        lines.extend(f"- {check['ruleId']}: {check['message']}" for check in report["manualChecks"])
+        for check in report["manualChecks"]:
+            lines.extend(_located(check, "- "))
     return "\n".join(lines) + "\n"
 
 
@@ -108,8 +123,8 @@ def _readability(positionals, stdin):
     analysis = analyze_readable_text(text)
     findings = []
     if analysis["fleschKincaidGrade"] > 9:
-        findings.append(item("readability-english", f"The English-specific estimate is grade {analysis['fleschKincaidGrade']}.", classification="advisory", certainty="potential", severity="warning", evidence="computed", wcag=["3.1.5"], remediation="Shorten sentences, explain specialist terms, and test the revised content with readers.", verification="Treat the score as a writing clue; test comprehension with the intended audience."))
-    manual = [item("readability-comprehension", f"English heuristic: {analysis['words']} words, grade {analysis['fleschKincaidGrade']}, reading ease {analysis['fleschReadingEase']}.", classification="advisory", certainty="manual", severity="info", evidence="human", remediation="Revise for the audience’s vocabulary, context, and task, not a target score alone.", verification="Test understanding and task completion with representative readers.")]
+        findings.append(item("readability-english", f"The English-specific estimate is grade {_number(analysis['fleschKincaidGrade'])}.", classification="advisory", certainty="potential", severity="warning", evidence="computed", wcag=["3.1.5"], remediation="Shorten sentences, explain specialist terms, and test the revised content with readers.", verification="Treat the score as a writing clue; test comprehension with the intended audience."))
+    manual = [item("readability-comprehension", f"English heuristic: {analysis['words']} words, grade {_number(analysis['fleschKincaidGrade'])}, reading ease {_number(analysis['fleschReadingEase'])}.", classification="advisory", certainty="manual", severity="info", evidence="human", remediation="Revise for the audience’s vocabulary, context, and task, not a target score alone.", verification="Test understanding and task completion with representative readers.")]
     return create_report("stdin" if path == "-" else "text", path, findings, manual)
 
 

@@ -25,6 +25,8 @@ accessibility-devkit timing <policy.json>
 
 Every command accepts `--fail-on error|warning|never`. Exit `0` means the selected threshold has no automated finding, `1` means it does, and `2` means the input or command failed. Manual checks never fail CI.
 
+Text output puts the line, column, and source excerpt under each located finding; when several files are scanned the excerpt starts with the file path.
+
 ## JSON
 
 `--format json` emits the report contract in [`../../spec/report.schema.json`](../../spec/report.schema.json). Findings include certainty, evidence, WCAG references, remediation, and verification. Manual checks are separate so “no detected violations” cannot be mistaken for “accessible.”

@@ -28,6 +28,14 @@ ARIA_ROLES = frozenset(
 )
 
 
+def _css_number(match):
+    """The matched number, or NaN for no match or a malformed value such as 1.2.3."""
+    try:
+        return float(match.group(1)) if match else float("nan")
+    except ValueError:
+        return float("nan")
+
+
 def _is_templated(value):
     """A value a template engine fills in later cannot be judged from source."""
     return bool(re.search(r"[{}<>$%]", value))
@@ -319,7 +327,7 @@ def scan_source(source, target, profile=None, fragment=False):
         if identifier in ids:
             # A repeated id breaks a name or relationship only when something refers to it.
             referenced = identifier in referenced_ids
-            quoted_identifier = json.dumps(identifier)
+            quoted_identifier = json.dumps(identifier, ensure_ascii=False)
             findings.append(item("duplicate-id", f"The id {quoted_identifier} is used more than once.", classification="normative" if referenced else "advisory", severity="error" if referenced else "warning", wcag=["1.3.1", "4.1.2"] if referenced else [], location=tag["location"], remediation="Give each relationship target a unique id and update its references.", verification=f"Confirm every reference to {quoted_identifier} resolves to one intended element."))
         else:
             ids[identifier] = tag
@@ -374,10 +382,9 @@ def scan_source(source, target, profile=None, fragment=False):
 
     for tag in tags:
         tabindex = tag["attributes"].get("tabindex")
-        try:
-            positive = tabindex is not None and int(tabindex) > 0
-        except ValueError:
-            positive = False
+        # Read the leading integer, as Node's parseInt does, so "1x" counts in both.
+        leading = re.match(r"\s*([+-]?[0-9]+)", tabindex or "")
+        positive = bool(leading) and int(leading.group(1)) > 0
         if positive:
             findings.append(item("focus-positive-tabindex", "A positive tabindex can create a focus order that diverges from reading order.", certainty="potential", severity="warning", wcag=["2.4.3"], location=tag["location"], remediation='Use DOM order and tabindex="0" or native focusability instead of a positive value.', verification="Traverse the complete flow with Tab, Shift+Tab, and Switch Control."))
 
@@ -390,6 +397,9 @@ def scan_source(source, target, profile=None, fragment=False):
 
     for link in _elements_named(source, tags, "a"):
         attrs = link["tag"]["attributes"]
+        # Without href an anchor is a placeholder or a named target, not a link.
+        if "href" not in attrs:
+            continue
         start, end = link["tag"]["end"], link["contentEnd"]
         if labelled_by(attrs):
             continue
@@ -457,7 +467,7 @@ def scan_source(source, target, profile=None, fragment=False):
         style = attrs.get("style", "")
         width = re.search(r"(?:^|;)\s*width\s*:\s*([\d.]+)px", style, re.IGNORECASE)
         height = re.search(r"(?:^|;)\s*height\s*:\s*([\d.]+)px", style, re.IGNORECASE)
-        if (width and float(width.group(1)) < 24) or (height and float(height.group(1)) < 24):
+        if _css_number(width) < 24 or _css_number(height) < 24:
             manual.append(item("target-size-spacing", "A source dimension is below 24 CSS pixels; rendered size, spacing, and WCAG exceptions still require review.", certainty="manual", severity="info", evidence="runtime", wcag=["2.5.8"], location=tag["location"], remediation="Increase the rendered target or provide sufficient spacing or an applicable exception.", verification="Measure rendered boxes and spacing at representative viewport sizes and zoom levels."))
 
     for tag in tags:

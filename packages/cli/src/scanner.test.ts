@@ -279,3 +279,32 @@ describe('locations', () => {
     expect(performance.now() - started).toBeLessThan(2000);
   });
 });
+
+describe('edge cases found in review', () => {
+  const rules = (body: string): string[] =>
+    ruleIds(
+      scanSource(`<html lang="en"><title>Page</title><body>${body}</body></html>`, {
+        target: 'page.html',
+      }).findings,
+    );
+
+  it('does not treat an anchor without href as a link', () => {
+    expect(rules('<a id="section"></a>')).toEqual([]);
+    expect(rules('<a href="/x"></a>')).toEqual(['link-purpose']);
+  });
+
+  it('reads the leading integer of a tabindex and survives malformed CSS numbers', () => {
+    expect(rules('<div tabindex="1x">One</div>')).toEqual(['focus-positive-tabindex']);
+    expect(rules('<button style="width:1.2.3px">Save</button>')).toEqual([]);
+  });
+
+  it('counts a column after a comment that holds a wide character', () => {
+    const report = scanSource(
+      '<html lang="en"><title>P</title><!--\u{1F600}--><img src="x"></html>',
+      {
+        target: 'page.html',
+      },
+    );
+    expect(report.findings[0].location).toMatchObject({ line: 1, column: 41 });
+  });
+});

@@ -213,6 +213,16 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(scan_source(source, target="page.html")["findings"], [])
         self.assertLess(time.perf_counter() - started, 10)
 
+    def test_edge_cases_found_in_review(self):
+        self.assertEqual(self._rules('<a id="section"></a>'), [])
+        self.assertEqual(self._rules('<a href="/x"></a>'), ["link-purpose"])
+        self.assertEqual(self._rules('<div tabindex="1x">One</div>'), ["focus-positive-tabindex"])
+        self.assertEqual(self._rules('<button style="width:1.2.3px">Save</button>'), [])
+        report = scan_source('<html lang="en"><title>P</title><!--\U0001F600--><img src="x"></html>', target="page.html")
+        self.assertEqual((report["findings"][0]["location"]["line"], report["findings"][0]["location"]["column"]), (1, 41))
+        repeated = scan_source('<html lang="en"><title>P</title><i id="\u00e9"></i><b id="\u00e9"></b></html>', target="page.html")
+        self.assertIn('"\u00e9"', repeated["findings"][0]["message"])
+
     def test_scan_of_several_files_names_each_file(self):
         with tempfile.TemporaryDirectory() as directory:
             paths = []
