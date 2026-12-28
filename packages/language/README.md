@@ -1,6 +1,6 @@
 # @accessibility-devkit/language
 
-Utilities for reading level and literacy: readability scoring, plain-language flags, and abbreviation annotation. These support people with reading, language, and learning disabilities, and back the advisory reading-level guidance in WCAG 3.1.5.
+Utilities for reading level and literacy: readability scoring, plain-language flags, and abbreviation annotation. These support people with reading, language, and learning disabilities, and help with WCAG 3.1.5 Reading Level, a Level AAA success criterion.
 
 ```bash
 npm install @accessibility-devkit/language

@@ -90,6 +90,10 @@ const previous = history.undo();
 const restored = history.redo();
 ```
 
+## Further reading
+
+W3C's [Making Content Usable for People with Cognitive and Learning Disabilities](https://www.w3.org/TR/coga-usable/) covers design patterns well beyond the WCAG criteria these helpers address.
+
 ## License
 
 MIT. Author: Luke Steuber.

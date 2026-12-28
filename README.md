@@ -200,7 +200,7 @@ pnpm build
 pnpm test
 ```
 
-The build produces CommonJS, ECMAScript module, and TypeScript declaration files. Use source builds for changes that have not yet been released; package imports also work with the published packages.
+The build produces CommonJS, ECMAScript module, and TypeScript declaration files. Use source builds for changes that have not yet been released; package imports also work with the published packages, with one exception: `@accessibility-devkit/audit` 1.1.2 fails when imported as an ES module (`require` works). The fix is on the default branch.
 
 ## Report contract
 
@@ -237,6 +237,9 @@ These fixes change behavior that existing code may rely on:
 | `auditMedia`              | Reported autoplay audio that has native controls   | Does not; media with no controls and no autoplay is reported under 2.1.1                        |
 | `applyTextSpacingTest`    | Set spacing on the container                       | Sets it on every element inside, over author values, and restores each one                      |
 | Scan of several files     | Merged items that shared a rule                    | Keeps every located item and starts its excerpt with the file path                              |
+| Scan of a whole page      | No title, button, frame, zoom, or role rules       | Reports them, so a page that passed may now fail; `--fragment` skips the whole-document rules   |
+| `linkTranscript`          | Set `aria-describedby`, read as one flat string    | Sets `aria-details`; `addTranscriptLink` adds a visible link                                    |
+| `announceToScreenReader`  | Live region always in `body`                       | Moves into an open modal dialog, where it can be heard                                          |
 | CLI standard input        | Always read, so a command could wait on a terminal | Read only when `-` is given                                                                     |
 
 ## Repository map
@@ -273,7 +276,18 @@ pnpm changeset   # describe a change for versioning
 | Project                                                                   | What it does                                                                  |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | [awesome-accessibility](https://github.com/lukeslp/awesome-accessibility) | Curated accessibility resources and tools                                     |
+| [intentional-ux](https://github.com/actually-useful-ai/intentional-ux)    | Review of task paths, decision burden, and interaction cost                   |
 | [accessibility-atlas](https://github.com/lukeslp/accessibility-atlas)     | Disability demographics, web accessibility, and assistive-technology datasets |
+
+## Further reading
+
+- [WCAG 2.2](https://www.w3.org/TR/WCAG22/) is the current W3C Recommendation. [WCAG 3.0](https://www.w3.org/TR/wcag-3.0/) is a Working Draft and not yet something to conform to.
+- [ARIA Authoring Practices Guide](https://www.w3.org/WAI/ARIA/apg/) for the keyboard and role patterns the `components` package follows.
+- [ARIA-AT](https://aria-at.w3.org/) and [a11ysupport.io](https://a11ysupport.io/) for how screen readers actually handle a role or attribute.
+- [WCAG-EM](https://www.w3.org/WAI/test-evaluate/conformance/wcag-em/) for evaluating a whole site or app, and [ACT Rules](https://www.w3.org/WAI/standards-guidelines/act/) for how automated and manual test rules are written.
+- [Making Content Usable for People with Cognitive and Learning Disabilities](https://www.w3.org/TR/coga-usable/).
+- [The WebAIM Million](https://webaim.org/projects/million/): in the 2026 report, 95.9% of home pages had detectable failures, and six kinds (low contrast, missing alt text, missing form labels, empty links, empty buttons, missing page language) made up most of them. The static scanner covers all of these except rendered contrast, which is a manual check.
+- [awesome-accessibility](https://github.com/lukeslp/awesome-accessibility) for a much longer list of standards, tools, and learning material.
 
 ## Contributing
 

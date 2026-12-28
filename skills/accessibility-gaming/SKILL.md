@@ -49,6 +49,10 @@ Start from the core review (native semantics, keyboard and focus, names and role
 - Do not lock accessibility options behind gameplay a person may not be able to complete.
 - Do not rely on color or sound alone for anything the player must perceive to act.
 
+## References
+
+The [Game Accessibility Guidelines](https://gameaccessibilityguidelines.com/) group practices as basic, intermediate, and advanced, with examples from shipped games.
+
 ## Routing
 
 Keep semantic, keyboard, and assistive-technology work in the core `accessibility` skill. Route onboarding friction, tutorial pacing, and decision cost to `intentional-ux`. Bring the flash and input evidence with you when the same issue spans both.

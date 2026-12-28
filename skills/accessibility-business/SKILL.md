@@ -42,7 +42,8 @@ Start from the core review, then apply the priorities below.
 - A session-timeout dialog that announces itself, warns in advance, and offers "stay signed in".
 - Bulk actions guarded by confirmation and backed by undo.
 - Captioned, transcribed training and onboarding video.
-- A conformance record produced from `runAudit` output plus the manual verification matrix, kept current for procurement.
+- A conformance record produced from `runAudit` output plus the manual verification matrix, kept current for procurement. Scope and sample it with [WCAG-EM](https://www.w3.org/WAI/test-evaluate/conformance/wcag-em/); when a buyer asks for a VPAT, the [ITI template](https://www.itic.org/policy/accessibility/vpat) has editions for WCAG, Section 508, and EN 301 549.
+- Which standard and date apply depends on the buyer and jurisdiction, and those rules change. Confirm the current requirement with the buyer or counsel and record the standard and version the evidence was gathered against.
 
 ## Guardrails
 

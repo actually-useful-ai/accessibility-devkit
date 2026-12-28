@@ -32,3 +32,10 @@ Use this matrix to state what was checked, what evidence was observed, and what 
 | Verification              | Exact check, task, environment, and result still needed.                                                |
 
 Passing a single row is not a conformance claim. Report the evidence and gaps plainly.
+
+## References
+
+- [WCAG-EM](https://www.w3.org/WAI/test-evaluate/conformance/wcag-em/) is W3C's method for scoping, sampling, and reporting an evaluation of a whole site or app.
+- [ARIA-AT](https://aria-at.w3.org/) and [a11ysupport.io](https://a11ysupport.io/) record how specific screen reader and browser combinations handle a pattern or attribute. Check them before concluding that correct markup is enough.
+- [ARIA Authoring Practices Guide](https://www.w3.org/WAI/ARIA/apg/) gives the expected keyboard behavior for each widget pattern.
+- [ACT Rules](https://www.w3.org/WAI/standards-guidelines/act/) describe what each automated or manual test rule does and does not decide.
