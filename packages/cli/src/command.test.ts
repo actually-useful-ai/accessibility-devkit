@@ -96,4 +96,34 @@ describe('CLI command contract', () => {
     const global = report.manualChecks.filter(({ location }) => !location);
     expect(new Set(global.map(({ ruleId }) => ruleId)).size).toBe(global.length);
   });
+
+  it('cites only the enhanced criterion when a pair meets the minimum', async () => {
+    const enhanced = await executeCommand([
+      'contrast',
+      '#767676',
+      '#ffffff',
+      '--level',
+      'AAA',
+      '--format',
+      'json',
+    ]);
+    expect(JSON.parse(enhanced.stdout).findings[0].wcag).toEqual(['1.4.6']);
+
+    const minimum = await executeCommand(['contrast', '#777777', '#ffffff', '--format', 'json']);
+    expect(JSON.parse(minimum.stdout).findings[0].wcag).toEqual(['1.4.3', '1.4.6']);
+  });
+
+  it('never shows a failing ratio as the threshold it misses', async () => {
+    // 4.4999:1, which rounds to 4.50 but does not pass.
+    const result = await executeCommand(['contrast', '#006ffb', '#ffffff', '--format', 'json']);
+    const [finding] = JSON.parse(result.stdout).findings as Array<{ message: string }>;
+    expect(finding.message).not.toMatch(/4\.50:1/);
+  });
+
+  it('passes a time limit longer than 20 hours', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'a11y-timing-'));
+    const path = join(directory, 'long.json');
+    writeFileSync(path, JSON.stringify({ limitMs: 20 * 60 * 60 * 1000 + 1 }));
+    expect((await executeCommand(['timing', path, '--format', 'json'])).exitCode).toBe(0);
+  });
 });

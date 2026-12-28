@@ -1,6 +1,7 @@
 """Command-line interface matching @accessibility-devkit/cli."""
 
 import json
+import math
 import pathlib
 import sys
 
@@ -86,9 +87,13 @@ def _contrast(positionals, options):
         raise ValueError("contrast requires a foreground and background hex color.")
     foreground, background = positionals
     ratio = get_contrast_ratio(foreground, background)
+    # Round down, so a failing ratio is never shown as the threshold it misses.
+    shown = math.floor(ratio * 100) / 100
+    # A pair can miss the enhanced threshold (1.4.6) while meeting the minimum (1.4.3).
+    criteria = ["1.4.6"] if meets_contrast_threshold(foreground, background, "AA", options["text_size"]) else ["1.4.3", "1.4.6"]
     findings = []
     if not meets_contrast_threshold(foreground, background, options["level"], options["text_size"]):
-        findings.append(item("contrast-text", f"Contrast is {ratio:.2f}:1 and does not meet {options['level']} for {options['text_size']} text.", evidence="computed", wcag=["1.4.3", "1.4.6"], remediation="Change the foreground or background until the applicable contrast threshold is met.", verification="Measure the final computed colors in every rendered state."))
+        findings.append(item("contrast-text", f"Contrast is {shown:.2f}:1 and does not meet {options['level']} for {options['text_size']} text.", evidence="computed", wcag=criteria, remediation="Change the foreground or background until the applicable contrast threshold is met.", verification="Measure the final computed colors in every rendered state."))
     return create_report("colors", f"{foreground} on {background}", findings)
 
 
@@ -110,7 +115,7 @@ def _timing(positionals):
         raise ValueError("timing requires one policy JSON file.")
     path = positionals[0]
     assessment = assess_time_limit(json.loads(pathlib.Path(path).read_text()))
-    shared = dict(wcag=["2.2.1"], remediation="Allow disabling, at least ten-times adjustment, or a 20-second warning with at least ten extensions.", verification="Exercise the complete time-limit policy and any claimed exception in context.")
+    shared = dict(wcag=["2.2.1"], remediation="Allow disabling, at least ten-times adjustment, or a 20-second warning with at least ten extensions. A limit longer than 20 hours is exempt.", verification="Exercise the complete time-limit policy and any claimed exception in context.")
     findings = [item("timing-adjustable", assessment["reason"], evidence="computed", **shared)] if assessment["status"] == "fails" else []
     manual = [item("timing-adjustable", assessment["reason"], certainty="manual", severity="info", evidence="human", **shared)] if assessment["status"] == "manual" else []
     return create_report("policy", path, findings, manual)

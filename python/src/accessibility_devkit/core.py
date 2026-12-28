@@ -58,7 +58,7 @@ def find_nearest_passing_color(foreground, background, level="AA", text_size="no
             candidate = "#" + "".join(f"{value:02x}" for value in channels)
             if meets_contrast_threshold(candidate, background, level, text_size):
                 return candidate
-    return "#000000" if relative_luminance(background) > 0.179 else "#ffffff"
+    raise ValueError(f"No color reaches {level} for {text_size} text on {background}.")
 
 
 def count_english_syllables(word):
@@ -117,9 +117,12 @@ def _validate_optional_non_negative(value, label):
 
 
 def assess_time_limit(policy):
+    _validate_optional_non_negative(policy.get("limitMs"), "limitMs")
     _validate_optional_non_negative(policy.get("adjustmentMultiplier"), "adjustmentMultiplier")
     _validate_optional_non_negative(policy.get("warningDurationMs"), "warningDurationMs")
     _validate_optional_non_negative(policy.get("extensionCount"), "extensionCount")
+    if (policy.get("limitMs") or 0) > 20 * 60 * 60 * 1000:
+        return {"status": "passes", "satisfiedBy": "over-20-hours", "reason": "The time limit is longer than 20 hours."}
     if policy.get("essential") or policy.get("realTime"):
         return {"status": "manual", "satisfiedBy": None, "reason": "Essential and real-time exceptions require contextual human review."}
     if policy.get("canDisable"):
