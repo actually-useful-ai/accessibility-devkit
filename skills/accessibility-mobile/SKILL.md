@@ -19,10 +19,10 @@ Start from the core review, then apply the priorities below. Test on real device
 ## Review lens
 
 - **Reachable, well-spaced targets.** Aim for 44 by 44 CSS pixels (2.5.5, Level AAA). The Level AA minimum (2.5.8) is 24 by 24, or a smaller target with enough clear space around it, with exceptions for inline links, controls the browser draws, and targets that have a larger equivalent; assess those before calling a small target a failure.
-- **Every gesture has a simple alternative.** Path-based or multi-point gestures and dragging each have a single-tap or button equivalent, and actions fire on release so a mistouch can be slid off (2.5.1 / 2.5.7 / 2.5.2).
-- **Orientation is free; content reflows.** Nothing is locked to portrait or landscape (1.3.4), and layout reflows at 320 CSS px wide with no horizontal scrolling (1.4.10).
+- **Every gesture has a simple alternative.** Path-based or multi-point gestures and dragging each have a single-tap or button equivalent, and actions fire on release, or can be aborted or undone, so a mistouch can be slid off (2.5.1 / 2.5.7 / 2.5.2).
+- **Orientation is free; content reflows.** Nothing is locked to portrait or landscape unless one orientation is essential (1.3.4), and layout reflows at 320 CSS px wide with no horizontal scrolling, except for content that needs two dimensions such as maps and data tables (1.4.10).
 - **Zoom is allowed.** The viewport meta does not disable pinch-zoom (no `user-scalable=no` or `maximum-scale=1`), and text stays readable when zoomed and under the text-spacing overrides (1.4.4 / 1.4.12).
-- **The right keyboard, the first time.** Inputs set `type`, `inputmode`, and `autocomplete` so the on-screen keyboard matches the field and can be auto-filled (1.3.5), and paste is never blocked on codes or credentials.
+- **The right keyboard, the first time.** Inputs set `type` and `inputmode` so the on-screen keyboard matches the field, fields that collect information about the person set `autocomplete` so they can be filled in (1.3.5), and paste is never blocked on codes or credentials.
 - **State survives without hue.** Swipe-action backgrounds, toggles, badges, and validation states carry an icon or label, and stay distinct under deuteranopia, protanopia, tritanopia, and grayscale (check with `simulateColorVisionDeficiency`, using `achromatopsia` for grayscale). A red versus green swipe pair alone is not enough, and outdoor glare and night modes wash out hue further (1.4.1).
 - **Device motion has an alternative.** Anything triggered by shaking or tilting also has an on-screen control, and the motion trigger can be turned off so a tremor or a mounted device does not set it off (2.5.4). That switch is separate from reduced motion, which governs animation (2.3.3).
 
