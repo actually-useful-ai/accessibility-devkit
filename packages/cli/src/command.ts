@@ -153,7 +153,19 @@ function formatText(value: AccessibilityReport): string {
     lines.push('Manual verification still required:');
     for (const check of value.manualChecks) lines.push(...located(check, '- '));
   }
-  return `${lines.join('\n')}\n`;
+  return `${lines.map(printable).join('\n')}\n`;
+}
+
+/**
+ * Text output goes to a terminal, and excerpts come from the scanned file, so
+ * control characters and direction overrides are written as escapes instead.
+ */
+function printable(line: string): string {
+  return line.replace(
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }
 
 function output(value: AccessibilityReport, format: OutputFormat): string {

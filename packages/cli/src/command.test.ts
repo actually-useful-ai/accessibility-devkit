@@ -50,6 +50,19 @@ describe('CLI command contract', () => {
     expect((await executeCommand(['timing', failingPath, '--format', 'json'])).exitCode).toBe(1);
   });
 
+  it('writes control characters in text output as escapes and shows where a finding is', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'a11y-scan-'));
+    const path = join(directory, 'escape.html');
+    writeFileSync(
+      path,
+      '<html lang="en"><title>Page</title><img src="x" data-a="\u001b[31mred\u202e"></html>',
+    );
+
+    const { stdout } = await executeCommand(['scan', path]);
+    expect(stdout).toContain('line 1, column 36: <img src="x" data-a="\\u001b[31mred\\u202e">');
+    expect(stdout).not.toContain('\u001b');
+  });
+
   it('keeps manual checks from failing CI', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'a11y-scan-'));
     const path = join(directory, 'manual-only.html');

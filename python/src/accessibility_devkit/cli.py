@@ -3,6 +3,7 @@
 import json
 import math
 import pathlib
+import re
 import sys
 
 from .core import analyze_readable_text, assess_time_limit, get_contrast_ratio, meets_contrast_threshold
@@ -35,6 +36,16 @@ def _parse(args):
     return positionals, options
 
 
+def _printable(line):
+    """Text output goes to a terminal and excerpts come from the scanned file,
+    so control characters and direction overrides are written as escapes."""
+    return re.sub(
+        "[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]",
+        lambda match: f"\\u{ord(match.group()):04x}",
+        line,
+    )
+
+
 def _number(value):
     """Write a whole number without a trailing .0, as the Node CLI does."""
     return int(value) if float(value).is_integer() else value
@@ -56,7 +67,7 @@ def _text(report):
         lines.append("Manual verification still required:")
         for check in report["manualChecks"]:
             lines.extend(_located(check, "- "))
-    return "\n".join(lines) + "\n"
+    return "\n".join(_printable(line) for line in lines) + "\n"
 
 
 def _fails(findings, threshold):

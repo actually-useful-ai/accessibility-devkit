@@ -50,6 +50,20 @@ class ScannerTests(unittest.TestCase):
         self.assertIn("switch-control-verification", manual)
         self.assertIn("switch-timing-preferences", manual)
 
+    def test_text_output_escapes_control_characters_and_shows_locations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "escape.html"
+            path.write_text('<html lang="en"><title>Page</title><img src="x" data-a="\x1b[31mred\u202e"></html>')
+            completed = subprocess.run(
+                [sys.executable, "-m", "accessibility_devkit", "scan", str(path)],
+                check=False,
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+            )
+            self.assertIn('line 1, column 36: <img src="x" data-a="\\u001b[31mred\\u202e">', completed.stdout)
+            self.assertNotIn("\x1b", completed.stdout)
+
     def test_manual_checks_do_not_fail_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "manual-only.html"
