@@ -77,6 +77,26 @@ class TimeLimitInputTests(unittest.TestCase):
             assess_time_limit({"limitMs": True, "canDisable": True})
         self.assertEqual(assess_time_limit({"limitMs": None, "canDisable": True})["status"], "passes")
 
+    def test_treats_null_numbers_as_absent(self):
+        for name in ("adjustmentMultiplier", "warningDurationMs", "extensionCount"):
+            self.assertEqual(assess_time_limit({name: None})["status"], "fails")
+
+    def test_refuses_an_integer_too_large_to_be_finite(self):
+        with self.assertRaises(ValueError):
+            assess_time_limit({"limitMs": 10**400})
+
+    def test_a_long_run_of_stops_is_split_in_linear_time(self):
+        import time
+
+        def measure(length):
+            started = time.perf_counter()
+            self.assertEqual(analyze_readable_text("!" * length + "x")["sentences"], 1)
+            return time.perf_counter() - started
+
+        base = min(measure(20_000), measure(20_000))
+        scaled = min(measure(80_000), measure(80_000))
+        self.assertLess(scaled, base * 9 + 0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

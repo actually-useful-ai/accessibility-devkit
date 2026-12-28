@@ -120,6 +120,19 @@ describe('sentence splitting cost', () => {
     expect(analyzeReadableText(text).sentences).toBe(1);
     expect(performance.now() - started).toBeLessThan(1500);
   });
+
+  it('tries a long run of stops once, not once per character', () => {
+    const time = (length: number): number => {
+      const text = `${'!'.repeat(length)}x`;
+      const started = performance.now();
+      expect(analyzeReadableText(text).sentences).toBe(1);
+      return performance.now() - started;
+    };
+    time(20_000);
+    const base = Math.min(time(20_000), time(20_000));
+    const scaled = Math.min(time(80_000), time(80_000));
+    expect(scaled).toBeLessThan(base * 9 + 50);
+  });
 });
 
 describe('assessTimeLimit input', () => {

@@ -97,7 +97,9 @@ function splitEnglishSentences(text: string): string[] {
   const sentences: string[] = [];
   let start = 0;
   // A closing quote or bracket after the full stop still ends the sentence.
-  for (const match of text.matchAll(/([.!?]+)(["'\u201d\u2019)\]}]*)(?:\s+|$)/g)) {
+  // The lookbehind starts a match only at the head of a run of stops, so a long
+  // run that does not end a sentence is tried once, not once per character.
+  for (const match of text.matchAll(/(?<![.!?])([.!?]+)(["'\u201d\u2019)\]}]*)(?:\s+|$)/g)) {
     const before = text.slice(start, match.index);
     const end = match.index + match[0].length;
     // "Dr. Smith" and "e.g. this" hold a full stop and a space mid-sentence.
