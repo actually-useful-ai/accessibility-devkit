@@ -1,4 +1,4 @@
-name: Publish v1.1
+name: Publish release
 
 on:
   push:
@@ -59,6 +59,7 @@ jobs:
       - run: npm --version
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - run: node scripts/skip-unregistered.mjs
       - run: pnpm changeset publish
         env:
           NPM_CONFIG_PROVENANCE: 'true'
