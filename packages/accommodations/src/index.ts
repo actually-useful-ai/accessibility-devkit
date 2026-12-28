@@ -55,6 +55,78 @@ export function prefersDarkMode(): boolean {
   );
 }
 
+/**
+ * Return whether the browser is in a forced-colors mode, such as a Windows
+ * contrast theme. In that mode the system replaces author colors, so state
+ * shown only by background color or box shadow disappears.
+ */
+export function prefersForcedColors(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(forced-colors: active)').matches
+  );
+}
+
+export interface HorizontalOverflow {
+  element: Element;
+  /** How far the element extends past the edge of the viewport, in CSS pixels. */
+  overflowPx: number;
+}
+
+export interface HorizontalOverflowOptions {
+  /** Width to measure against. Defaults to the width of the document's viewport. */
+  viewportWidth?: number;
+  /** Overflow smaller than this is ignored. Defaults to 1 CSS pixel. */
+  tolerance?: number;
+}
+
+/**
+ * Find the elements that push a page wider than its viewport, for a review of
+ * WCAG 1.4.10 Reflow. Run it at a viewport 320 CSS pixels wide, or at 400% zoom
+ * on a 1280 pixel window.
+ *
+ * Only the outermost element of each overflowing branch is returned. Content
+ * inside an element that scrolls or clips sideways is left out, since it does
+ * not widen the page; that element is measured instead. The result is a list
+ * to review: data tables, maps, and other content that needs two dimensions
+ * are allowed to scroll.
+ */
+export function findHorizontalOverflow(
+  root: ParentNode = document,
+  options: HorizontalOverflowOptions = {},
+): HorizontalOverflow[] {
+  if (typeof document === 'undefined') return [];
+  const width = options.viewportWidth ?? document.documentElement.clientWidth;
+  const tolerance = options.tolerance ?? 1;
+  const rightToLeft = getComputedStyle(document.documentElement).direction === 'rtl';
+  const found: HorizontalOverflow[] = [];
+  const skipped = new Set<Element>();
+
+  for (const element of Array.from(root.querySelectorAll('*'))) {
+    const parent = element.parentElement;
+    if (parent && skipped.has(parent)) {
+      skipped.add(element);
+      continue;
+    }
+    const style = getComputedStyle(element);
+    if (style.display === 'none' || style.position === 'fixed') {
+      skipped.add(element);
+      continue;
+    }
+    const box = element.getBoundingClientRect();
+    const overflowPx = rightToLeft ? -box.left : box.right - width;
+    if (box.width > 0 && overflowPx > tolerance) {
+      found.push({ element, overflowPx });
+      skipped.add(element);
+    } else if (style.overflowX !== 'visible' && style.overflowX !== '') {
+      // What is inside scrolls or is clipped within this element.
+      skipped.add(element);
+    }
+  }
+  return found;
+}
+
 export interface TypographyPreference {
   fontFamily?: string;
   fontSize?: string;

@@ -211,8 +211,29 @@ let _pendingMessages: string[] = [];
 let _pendingPoliteness: 'polite' | 'assertive' = 'polite';
 let _frameScheduled = false;
 
-function ensureLiveRegion(): HTMLElement {
+/**
+ * Where the live region has to sit to be heard. A modal dialog makes the rest
+ * of the page inert, and assistive technology ignores a live region in inert
+ * content, so while one is open the region goes inside it.
+ */
+function announcementHost(): HTMLElement {
+  const managed = AccessibleDialog.topmostElement();
+  if (managed?.isConnected) return managed;
+  try {
+    const modals = document.querySelectorAll<HTMLElement>('dialog:modal');
+    if (modals.length > 0) return modals[modals.length - 1];
+  } catch {
+    // The :modal selector is not supported here.
+  }
+  return document.body;
+}
+
+function ensureLiveRegion(container?: HTMLElement): HTMLElement {
+  const host = container ?? announcementHost();
   // A page that replaces its body takes the old region with it.
+  if (_liveRegion?.isConnected && _liveRegion.parentElement !== host) {
+    host.appendChild(_liveRegion);
+  }
   if (!_liveRegion || !_liveRegion.isConnected) {
     _liveRegion = document.createElement('div');
     _liveRegion.setAttribute('aria-live', 'polite');
@@ -228,7 +249,7 @@ function ensureLiveRegion(): HTMLElement {
       whiteSpace: 'nowrap',
       border: '0',
     });
-    document.body.appendChild(_liveRegion);
+    host.appendChild(_liveRegion);
   }
   return _liveRegion;
 }
@@ -238,6 +259,11 @@ function ensureLiveRegion(): HTMLElement {
  *
  * @param message - Text to announce
  * @param politeness - 'polite' waits for idle; 'assertive' interrupts immediately
+ * @param options - `container` names the element to put the live region in
+ *
+ * While a modal dialog is open the live region moves inside it, because the
+ * rest of the page is inert and would not be announced. Pass `container` when
+ * the page uses a modal this package does not know about.
  *
  * Messages sent before the next frame are announced together, in order, so a
  * second call does not wipe out the first. If any of them is assertive, the
@@ -252,8 +278,10 @@ function ensureLiveRegion(): HTMLElement {
 export function announceToScreenReader(
   message: string,
   politeness: 'polite' | 'assertive' = 'polite',
+  options: { container?: HTMLElement } = {},
 ): void {
-  const region = ensureLiveRegion();
+  const { container } = options;
+  const region = ensureLiveRegion(container);
   _pendingMessages.push(message);
   if (_frameScheduled) {
     // A write is already on its way; this message joins it instead of replacing it.
@@ -269,7 +297,7 @@ export function announceToScreenReader(
   region.textContent = '';
   // Force a DOM mutation so the screen reader registers the change
   requestAnimationFrame(() => {
-    const target = ensureLiveRegion();
+    const target = ensureLiveRegion(container);
     const messages = _pendingMessages;
     _pendingMessages = [];
     _frameScheduled = false;
@@ -427,6 +455,11 @@ export class AccessibleDialog {
     return this.element.tagName === 'DIALOG' ? (this.element as HTMLDialogElement) : null;
   }
 
+  /** The element of the dialog opened last, if any is open. */
+  static topmostElement(): HTMLElement | undefined {
+    return AccessibleDialog.openDialogs[AccessibleDialog.openDialogs.length - 1]?.element;
+  }
+
   private untrack(): void {
     AccessibleDialog.openDialogs = AccessibleDialog.openDialogs.filter((item) => item !== this);
   }
@@ -490,7 +523,9 @@ export class AccessibleDialog {
 // ============================================================
 
 /**
- * Manages keyboard navigation and ARIA state for a disclosure-style menu.
+ * Manages keyboard navigation and ARIA state for a menu button and its menu.
+ * The list gets `role="menu"`, which suits commands. For site navigation use a
+ * plain disclosure (a button with `aria-expanded` and a list of links) instead.
  *
  * - Click trigger → toggles menu open/closed
  * - Escape → closes menu, returns focus to trigger

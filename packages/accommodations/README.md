@@ -60,6 +60,36 @@ restore();
 
 The override is set on the element and everything inside it, over any spacing the author set there. WCAG 1.4.12 requires content to survive the override. It does not require authors to apply these values by default, so this function never returns a conformance result.
 
+## Reflow
+
+```js
+import { findHorizontalOverflow } from '@accessibility-devkit/accommodations';
+
+// At a viewport 320 CSS pixels wide, or 400% zoom on a 1280 pixel window:
+for (const { element, overflowPx } of findHorizontalOverflow()) {
+  console.log(element, `${overflowPx}px past the edge`);
+}
+```
+
+The result lists the outermost elements that push the page wider than its viewport, for a review of WCAG 1.4.10. Content inside an element that scrolls sideways is left out. Data tables, maps, and other content that needs two dimensions may scroll, so a result is something to look at, not a failure.
+
+## System preferences
+
+```js
+import {
+  prefersDarkMode,
+  prefersForcedColors,
+  prefersHighContrast,
+} from '@accessibility-devkit/accommodations';
+
+if (prefersForcedColors()) {
+  // The system has replaced the page's colors. Check that focus, selection,
+  // and disabled states still show without background color or shadow.
+}
+```
+
+Each returns `false` outside a browser. Prefer CSS media queries (`forced-colors`, `prefers-contrast`, `prefers-color-scheme`) for styling; these are for behavior that CSS cannot express.
+
 Motion preferences live only in [`@accessibility-devkit/motion`](../motion).
 
 MIT © Luke Steuber.

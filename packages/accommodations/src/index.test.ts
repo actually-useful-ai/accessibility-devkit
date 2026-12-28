@@ -5,9 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyTextSpacingTest,
   applyTypographyPreference,
+  findHorizontalOverflow,
   findNearestPassingColor,
   getContrastRatio,
   meetsContrastThreshold,
+  prefersForcedColors,
   simulateColorVisionDeficiency,
   type ColorVisionDeficiency,
 } from './index';
@@ -125,5 +127,51 @@ describe('readable typography', () => {
     expect(paragraph.getAttribute('style')).toBe(before);
     expect(span.hasAttribute('style')).toBe(false);
     expect(el.hasAttribute('style')).toBe(false);
+  });
+});
+
+describe('forced colors', () => {
+  it('reports the forced-colors media query', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(forced-colors: active)',
+    }));
+    expect(prefersForcedColors()).toBe(true);
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    expect(prefersForcedColors()).toBe(false);
+  });
+});
+
+describe('horizontal overflow', () => {
+  const place = (element: Element, left: number, right: number): void => {
+    element.getBoundingClientRect = () =>
+      ({ left, right, width: right - left, top: 0, bottom: 10, height: 10 }) as DOMRect;
+  };
+
+  it('returns the outermost element that is wider than the viewport', () => {
+    document.body.innerHTML =
+      '<main id="main"><p id="fits">Text</p><div id="wide"><img id="inner"></div></main>';
+    place(document.getElementById('main')!, 0, 320);
+    place(document.getElementById('fits')!, 0, 300);
+    place(document.getElementById('wide')!, 0, 500);
+    place(document.getElementById('inner')!, 0, 500);
+
+    const found = findHorizontalOverflow(document, { viewportWidth: 320 });
+    expect(found.map(({ element, overflowPx }) => [element.id, overflowPx])).toEqual([
+      ['wide', 180],
+    ]);
+  });
+
+  it('leaves out content inside an element that scrolls sideways', () => {
+    document.body.innerHTML =
+      '<div id="scroller" style="overflow-x: auto"><table id="table"></table></div>';
+    place(document.getElementById('scroller')!, 0, 320);
+    place(document.getElementById('table')!, 0, 900);
+    expect(findHorizontalOverflow(document, { viewportWidth: 320 })).toEqual([]);
+  });
+
+  it('ignores overflow within the tolerance', () => {
+    document.body.innerHTML = '<p id="edge">Text</p>';
+    place(document.getElementById('edge')!, 0, 320.5);
+    expect(findHorizontalOverflow(document, { viewportWidth: 320 })).toEqual([]);
   });
 });

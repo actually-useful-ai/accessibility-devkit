@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import axe from 'axe-core';
 
-import { eslintConfig, runAudit } from './index';
+import { eslintConfig, formatReport, runAudit, type AuditResult } from './index';
 
 function setMarkup(markup: string): void {
   document.documentElement.lang = 'en';
@@ -103,6 +103,27 @@ describe('runAudit', () => {
       type: 'tag',
       values: expect.arrayContaining(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']),
     });
+  });
+
+  it('runs best-practice rules only when asked', async () => {
+    setMarkup('<h1>Title</h1><p>Text outside any landmark</p>');
+
+    expect(violationIds(await runAudit(document))).not.toContain('region');
+    expect(violationIds(await runAudit(document, { bestPractices: true }))).toContain('region');
+  });
+
+  it('names the checks that need review in text and markdown reports', () => {
+    const incomplete = [{ id: 'color-contrast' }] as AuditResult['incomplete'];
+    const result: AuditResult = {
+      violations: [],
+      passes: [],
+      incomplete,
+      inapplicable: [],
+      summary: { total: 0, critical: 0, serious: 0, moderate: 0, minor: 0 },
+    };
+
+    expect(formatReport(result)).toContain('Needs review (1): color-contrast');
+    expect(formatReport(result, 'markdown')).toContain('need review: color-contrast.');
   });
 
   it('uses jsx-a11y maintained recommended flat configuration', () => {

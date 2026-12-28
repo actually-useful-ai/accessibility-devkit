@@ -56,6 +56,8 @@ announceToScreenReader('3 results found');
 announceToScreenReader('Session expired. Please sign in again.', 'assertive');
 ```
 
+While a modal dialog is open, the live region moves inside it: the rest of the page is inert there and would not be announced. For a modal this package does not manage, pass `{ container }` as the third argument.
+
 The first call creates the live region; later calls reuse it, and make a new one if the page has removed it. Messages sent in the same frame are announced together, so the second does not replace the first.
 
 ### createSkipLink
@@ -90,7 +92,7 @@ The constructor sets `aria-modal="true"` and `role="dialog"` if not already pres
 
 ### AccessibleMenu
 
-Manages a disclosure-style dropdown menu: trigger button, arrow-key navigation, Escape to close, and click-outside dismissal.
+Manages a menu button and its menu, following the [menu button pattern](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/): trigger button, arrow-key navigation, Escape to close, and click-outside dismissal.
 
 ```ts
 import { AccessibleMenu } from '@accessibility-devkit/components';

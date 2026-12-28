@@ -9,6 +9,7 @@ import {
   hasCaptions,
   isAutoplayingAudio,
   linkTranscript,
+  addTranscriptLink,
 } from './index';
 
 afterEach(() => {
@@ -100,7 +101,7 @@ describe('remediation helpers', () => {
     expect(ensureAudioControl(audio)).toBeNull();
   });
 
-  it('associates a transcript through aria-describedby', () => {
+  it('associates a transcript through aria-details, once', () => {
     const video = document.createElement('video');
     const transcript = document.createElement('div');
     document.body.append(video, transcript);
@@ -108,6 +109,24 @@ describe('remediation helpers', () => {
     linkTranscript(video, transcript);
 
     expect(transcript.id).not.toBe('');
-    expect(video.getAttribute('aria-describedby')).toBe(transcript.id);
+    expect(video.getAttribute('aria-details')).toBe(transcript.id);
+    expect(video.hasAttribute('aria-describedby')).toBe(false);
+
+    linkTranscript(video, transcript);
+    expect(video.getAttribute('aria-details')).toBe(transcript.id);
+  });
+
+  it('adds one visible link to the transcript after the player', () => {
+    document.body.innerHTML = '<video></video><section>Words</section>';
+    const video = document.querySelector('video')!;
+    const transcript = document.querySelector('section')!;
+
+    const link = addTranscriptLink(video, transcript, 'Transcript of the keynote');
+
+    expect(video.nextElementSibling).toBe(link);
+    expect(link.getAttribute('href')).toBe(`#${transcript.id}`);
+    expect(link.textContent).toBe('Transcript of the keynote');
+    expect(addTranscriptLink(video, transcript)).toBe(link);
+    expect(document.querySelectorAll('a')).toHaveLength(1);
   });
 });

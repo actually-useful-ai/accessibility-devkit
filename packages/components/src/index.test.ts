@@ -234,6 +234,36 @@ describe('announceToScreenReader', () => {
     expect(region.getAttribute('aria-live')).toBe('polite');
   });
 
+  it('puts the region inside an open modal dialog, and back in the page after it closes', async () => {
+    document.body.innerHTML = '<div id="d"><button>OK</button></div>';
+    const dialog = new AccessibleDialog(document.getElementById('d')!);
+    announceToScreenReader('Page loaded');
+    await nextFrame();
+    expect(document.querySelector('[aria-live]')!.parentElement).toBe(document.body);
+
+    dialog.open();
+    announceToScreenReader('Saved');
+    await nextFrame();
+    const region = document.querySelector('[aria-live]')!;
+    expect(region.parentElement).toBe(document.getElementById('d'));
+    expect(region.textContent).toBe('Saved');
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(1);
+
+    dialog.close();
+    announceToScreenReader('Closed');
+    await nextFrame();
+    expect(document.querySelector('[aria-live]')!.parentElement).toBe(document.body);
+    dialog.destroy();
+  });
+
+  it('uses the container it is given', async () => {
+    document.body.innerHTML = '<section id="panel"></section>';
+    const panel = document.getElementById('panel')!;
+    announceToScreenReader('Loaded', 'polite', { container: panel });
+    await nextFrame();
+    expect(panel.querySelector('[aria-live]')!.textContent).toBe('Loaded');
+  });
+
   it('makes a new region when the page has thrown the old one away', async () => {
     announceToScreenReader('First view loaded');
     await nextFrame();

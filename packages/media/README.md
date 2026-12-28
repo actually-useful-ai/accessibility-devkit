@@ -59,13 +59,23 @@ findAutoplayingAudio().forEach(ensureAudioControl);
 
 ### linkTranscript
 
-Associates a transcript element with a player through `aria-describedby`.
+Associates a transcript element with a player through `aria-details`, so assistive technology that supports it can say the player has details and move to them. It does not use `aria-describedby`, which would read the whole transcript as one flat string.
 
 ```ts
-import { linkTranscript } from '@accessibility-devkit/media';
+import { addTranscriptLink, linkTranscript } from '@accessibility-devkit/media';
 
-linkTranscript(video, document.querySelector('#episode-transcript')!);
+const transcript = document.querySelector('#episode-transcript')!;
+linkTranscript(video, transcript);
+addTranscriptLink(video, transcript, 'Transcript of the keynote');
 ```
+
+### addTranscriptLink
+
+Inserts a visible link to the transcript straight after the player. Support for `aria-details` varies between screen readers, and a visible link also serves people who do not use one, so use both.
+
+## Further reading
+
+The [DCMP Captioning Key](https://dcmp.org/learn/captioningkey) describes what good captions contain. `hasCaptions` only confirms a track exists; someone still has to read the captions against the audio.
 
 ## License
 
