@@ -56,6 +56,7 @@ The replacement keeps the same short form. Native elements take care of the ever
     name="email"
     type="email"
     autocomplete="email"
+    required
     aria-describedby="email-hint email-error"
   />
   <p id="email-error" role="alert"></p>

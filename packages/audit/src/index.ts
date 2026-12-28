@@ -5,7 +5,9 @@
  */
 
 import axe from 'axe-core';
-import * as jsxA11y from 'eslint-plugin-jsx-a11y';
+// The plugin is CommonJS. A namespace import leaves flatConfigs undefined in
+// the ES module build, so the package could not be imported at all in Node.
+import jsxA11y from 'eslint-plugin-jsx-a11y';
 
 // ============================================================
 // Types
@@ -203,7 +205,8 @@ export function formatReport(
 
 /**
  * Pre-built ESLint flat-config entry for jsx-a11y.
- * Adds all jsx-a11y rules as warnings to your ESLint config.
+ * This is the plugin's recommended set, with the plugin's own severities
+ * (mostly errors). Add `files` to lint .jsx or .tsx; see the README.
  *
  * @example
  * ```js
