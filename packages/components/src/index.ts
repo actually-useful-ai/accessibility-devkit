@@ -581,7 +581,8 @@ export class AccessibleMenu {
 
   /** Toggle open/closed. */
   toggle(): void {
-    this.isOpen() ? this.close() : this.open();
+    if (this.isOpen()) this.close();
+    else this.open();
   }
 
   /** Open the menu and focus the first item that is not disabled. */

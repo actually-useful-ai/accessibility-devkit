@@ -45,7 +45,7 @@ export function countSyllables(word: string): number {
 // ============================================================
 
 /** Readability metrics computed from a block of text. */
-export interface ReadabilityScores extends ReadableTextAnalysis {}
+export type ReadabilityScores = ReadableTextAnalysis;
 
 /**
  * Computes readability metrics for a block of text. Empty or word-less input
