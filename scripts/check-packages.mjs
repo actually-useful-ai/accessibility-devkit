@@ -28,6 +28,7 @@ for (const directory of readdirSync(packagesDirectory, { withFileTypes: true }))
     'dist/index.mjs',
     'dist/index.mjs.map',
     'dist/index.d.ts',
+    'dist/index.d.mts',
   ]) {
     assert.ok(files.has(required), `${result.name} tarball is missing ${required}`);
   }

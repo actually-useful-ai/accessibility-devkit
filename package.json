@@ -29,7 +29,7 @@
     "test:pack": "node scripts/check-packages.mjs",
     "test": "pnpm build && pnpm spelling && pnpm test:docs && pnpm test:manifests && pnpm test:packages && pnpm test:python && pnpm test:contracts && pnpm test:consumers",
     "changeset": "changeset",
-    "version-packages": "changeset version",
+    "version-packages": "changeset version && node scripts/sync-versions.mjs && prettier --write .claude-plugin .codex-plugin .cursor-plugin && node scripts/check-versions.mjs",
     "release": "pnpm test && pnpm test:pack && changeset publish"
   },
   "devDependencies": {
