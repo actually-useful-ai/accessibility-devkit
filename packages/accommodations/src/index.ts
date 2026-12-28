@@ -22,7 +22,10 @@ export type ColorVisionDeficiency = 'protanopia' | 'deuteranopia' | 'tritanopia'
 // (MIT). They describe linear light, so channels are converted from sRGB
 // first and back afterwards; applied to sRGB values directly, saturated
 // colors come out far too dark. Each row sums to one, so greys stay grey.
-const SIMULATION_MATRICES: Record<ColorVisionDeficiency, readonly (readonly number[])[]> = {
+const SIMULATION_MATRICES: Record<
+  Exclude<ColorVisionDeficiency, 'tritanopia'>,
+  readonly (readonly number[])[]
+> = {
   protanopia: [
     [0.17055699, 0.82944301, 0],
     [0.17055699, 0.82944301, 0],
@@ -33,17 +36,30 @@ const SIMULATION_MATRICES: Record<ColorVisionDeficiency, readonly (readonly numb
     [0.33066008, 0.66933992, 0],
     [-0.02785538, 0.02785538, 1],
   ],
-  tritanopia: [
-    [1, 0.12739888, -0.12739888],
-    [0, 0.8739093, 0.1260907],
-    [0, 0.8739093, 0.1260907],
-  ],
   achromatopsia: [
     [0.212656, 0.715158, 0.072186],
     [0.212656, 0.715158, 0.072186],
     [0.212656, 0.715158, 0.072186],
   ],
 };
+
+// Tritanopia needs two projection planes (Brettel, Viénot and Mollon, 1997);
+// a single matrix, which serves the other two dichromacies well, is known to
+// be wrong for it. The plane normal decides which half a color falls in.
+// Values from libDaltonLens (public domain), for linear sRGB.
+const TRITANOPIA = {
+  normal: [0.03901, -0.02788, -0.01113],
+  positive: [
+    [1.01277, 0.13548, -0.14826],
+    [-0.01243, 0.86812, 0.14431],
+    [0.07589, 0.805, 0.11911],
+  ],
+  negative: [
+    [0.93678, 0.18979, -0.12657],
+    [0.06154, 0.81526, 0.1232],
+    [-0.37562, 1.12767, 0.24796],
+  ],
+} as const;
 
 function srgbToLinear(channel: number): number {
   const value = channel / 255;
@@ -71,10 +87,16 @@ export function simulateColorVisionDeficiency(
   deficiency: ColorVisionDeficiency,
 ): string {
   const channels = hexToRgb(color).map(srgbToLinear);
-  if (!Object.prototype.hasOwnProperty.call(SIMULATION_MATRICES, deficiency)) {
+  let matrix: readonly (readonly number[])[];
+  if (deficiency === 'tritanopia') {
+    const side = TRITANOPIA.normal.reduce((sum, n, index) => sum + n * channels[index], 0);
+    matrix = side >= 0 ? TRITANOPIA.positive : TRITANOPIA.negative;
+  } else if (Object.prototype.hasOwnProperty.call(SIMULATION_MATRICES, deficiency)) {
+    matrix = SIMULATION_MATRICES[deficiency];
+  } else {
     throw new Error('Invalid color deficiency provided');
   }
-  const result = SIMULATION_MATRICES[deficiency].map((row) =>
+  const result = matrix.map((row) =>
     row.reduce((sum, coefficient, index) => sum + coefficient * channels[index], 0),
   );
   return `#${result.map((channel) => channelToHex(linearToSrgb(channel))).join('')}`;
