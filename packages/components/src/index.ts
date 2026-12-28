@@ -714,3 +714,4 @@ export class AccessibleMenu {
     document.removeEventListener('click', this.onDocumentClick);
   }
 }
+export * from './widgets';

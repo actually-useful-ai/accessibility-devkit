@@ -308,3 +308,284 @@ describe('edge cases found in review', () => {
     expect(report.findings[0].location).toMatchObject({ line: 1, column: 41 });
   });
 });
+
+describe('hidden content and static names', () => {
+  const rules = (source: string): string[] =>
+    ruleIds(scanSource(source, { target: 'page.html', fragment: true }).findings);
+
+  it('recognizes raw-text openers only after reading a complete tag', () => {
+    expect(rules('<div data-x="<script>"><img src="real.png"></div><script></script>')).toEqual([
+      'image-alt-missing',
+    ]);
+    expect(rules("<div data-x='<style>'><img src='real.png'></div><style></style>")).toEqual([
+      'image-alt-missing',
+    ]);
+    expect(rules('<div data-x="<!--"><img src="real.png"></div><!-- done -->')).toEqual([
+      'image-alt-missing',
+    ]);
+    expect(
+      rules('<button data-x="</button>"></button><script>"<button></button>"</script>'),
+    ).toEqual(['button-name']);
+    expect(rules('<button><script aria-label="Save">Save</script></button>')).toEqual([
+      'button-name',
+    ]);
+  });
+
+  it('treats textarea and title contents as text while checking their own tags', () => {
+    expect(
+      rules('<textarea aria-label="HTML example"><img src="x"><button></button></textarea>'),
+    ).toEqual([]);
+    expect(rules('<textarea><img src="x"><button></button></textarea>')).toEqual(['form-label']);
+    expect(rules('<label><textarea>Default text</textarea></label>')).toEqual(['form-label']);
+    expect(rules('<label>Example<textarea><button></button></textarea></label>')).toEqual([]);
+    expect(rules('<title><img src="x"><button></button></title>')).toEqual([]);
+    expect(
+      rules(
+        '<textarea aria-label="Example"><script></textarea><img src="real.png"><script></script>',
+      ),
+    ).toEqual(['image-alt-missing']);
+  });
+
+  it('keeps hidden ids indexed while skipping hidden element findings', () => {
+    expect(
+      rules(
+        '<div hidden><button></button><input><img src="x"><a href="/go"></a><h1></h1><iframe></iframe></div>',
+      ),
+    ).toEqual([]);
+    expect(rules('<button hidden></button><input hidden><img hidden src="x">')).toEqual([]);
+    expect(
+      rules('<div hidden><div hidden><input></div><button></button></div><button></button>'),
+    ).toEqual(['button-name']);
+    expect(
+      rules(
+        '<div hidden><span id="n">Name</span><input id="f"><i id="d"></i></div><button aria-labelledby="n"></button><label for="f">Name</label><p id="f"></p><p aria-describedby="d"></p><i id="d"></i>',
+      ),
+    ).toEqual(['duplicate-id', 'duplicate-id']);
+    expect(rules('<div hidden><span id="d"></span></div><span id="d"></span>')).toEqual([
+      'duplicate-id',
+    ]);
+  });
+
+  it('excludes aria-hidden descendant text and alternatives from names', () => {
+    expect(rules('<button><span aria-hidden="true">Save</span></button>')).toEqual(['button-name']);
+    expect(rules('<a href="/go"><span aria-hidden="true">Save</span></a>')).toEqual([
+      'link-purpose',
+    ]);
+    expect(rules('<h1><span aria-hidden="true">Save</span></h1>')).toEqual(['empty-heading']);
+    expect(
+      rules(
+        '<button><span aria-hidden="true"><img alt="Save" src="x"><span aria-label="Save"></span></span></button>',
+      ),
+    ).toEqual(['button-name']);
+    expect(rules('<button>Save<span aria-hidden="true">decoration</span></button>')).toEqual([]);
+    expect(rules('<button><span hidden>Save</span></button>')).toEqual(['button-name']);
+    expect(rules('<a href="/go">Read<span aria-hidden="true">this</span>more</a>')).toEqual([
+      'link-purpose',
+    ]);
+  });
+
+  it('reports focusable descendants of aria-hidden ancestors', () => {
+    expect(
+      rules(
+        '<div aria-hidden="true"><button>Save</button><a href="/go">Go</a><input aria-label="Name"><div tabindex="0"></div></div>',
+      ),
+    ).toEqual(['aria-hidden-focus', 'aria-hidden-focus', 'aria-hidden-focus', 'aria-hidden-focus']);
+    expect(
+      rules('<div aria-hidden="true"><div aria-hidden="false"><button>Save</button></div></div>'),
+    ).toEqual(['aria-hidden-focus']);
+    expect(
+      rules(
+        '<div aria-hidden="true"><button disabled>Save</button><div tabindex="-1"></div><input type="hidden"></div><button>Save</button>',
+      ),
+    ).toEqual([]);
+    expect(rules('<div hidden aria-hidden="true"><button>Save</button></div>')).toEqual([]);
+  });
+
+  it('requires referenced text or alternatives and resolves cycles once', () => {
+    expect(rules('<span id="n"></span><button aria-labelledby="n"></button>')).toEqual([
+      'button-name',
+    ]);
+    expect(
+      rules(
+        '<span id="n">&#32;</span><button aria-labelledby="missing n"></button><input aria-labelledby="n"><a href="/go" aria-labelledby="n"></a><h1 aria-labelledby="n"></h1>',
+      ),
+    ).toEqual(['form-label', 'link-purpose', 'button-name', 'empty-heading']);
+    expect(rules('<span id="n">Name</span><button aria-labelledby="n"></button>')).toEqual([]);
+    expect(
+      rules('<span id="n" aria-label="Name"></span><button aria-labelledby="n"></button>'),
+    ).toEqual([]);
+    expect(rules('<img id="n" src="x" alt="Name"><button aria-labelledby="n"></button>')).toEqual(
+      [],
+    );
+    expect(
+      rules('<span id="n"><img src="x" alt="Name"></span><button aria-labelledby="n"></button>'),
+    ).toEqual([]);
+    expect(
+      rules(
+        '<span hidden id="n"><span hidden>Name</span></span><button aria-labelledby="n"></button>',
+      ),
+    ).toEqual([]);
+    expect(
+      rules(
+        '<div aria-hidden="true"><span id="n">Name</span></div><button aria-labelledby="n"></button>',
+      ),
+    ).toEqual([]);
+    expect(
+      rules(
+        '<span id="a" aria-labelledby="b"></span><span id="b" aria-labelledby="a"></span><button aria-labelledby="a"></button><button aria-labelledby="b"></button>',
+      ),
+    ).toEqual(['button-name', 'button-name']);
+    expect(
+      rules(
+        '<span id="a" aria-labelledby="b"></span><span id="b" aria-labelledby="a c"></span><span id="c" aria-label="Save"></span><button aria-labelledby="a"></button><button aria-labelledby="b"></button>',
+      ),
+    ).toEqual([]);
+    expect(rules('<button id="self" aria-labelledby="self"></button>')).toEqual(['button-name']);
+    expect(rules('<button id="self" aria-labelledby="self">Save</button>')).toEqual([]);
+  });
+
+  it('names buttons from explicit and wrapping labels', () => {
+    expect(rules('<label for="b">Save</label><button id="b"></button>')).toEqual([]);
+    expect(rules('<label>Save<button></button></label>')).toEqual([]);
+    expect(rules('<label><span>Save</span><span><button></button></span></label>')).toEqual([]);
+    expect(rules('<label>Save<button></button><button></button></label>')).toEqual(['button-name']);
+    expect(
+      rules('<label for="b"><img src="x" alt="Save"></label><button id="b"></button>'),
+    ).toEqual([]);
+    expect(rules('<label for="b"></label><button id="b"></button>')).toEqual(['button-name']);
+    expect(rules('<label><span aria-hidden="true">Save</span><button></button></label>')).toEqual([
+      'button-name',
+    ]);
+  });
+
+  it('requires a nonempty alternative for linked areas and image buttons', () => {
+    expect(rules('<area href="/go" alt="">')).toEqual(['image-alt-missing']);
+    expect(rules('<area href="/go" alt="&#32;&nbsp;">')).toEqual(['image-alt-missing']);
+    expect(rules('<area href="/go" alt="" aria-label="Go">')).toEqual([]);
+    expect(rules('<area href="/go" alt="Go"><area alt=""><img src="x" alt="">')).toEqual([]);
+    expect(rules('<input type="image" src="x" alt="">')).toEqual(['image-alt-missing']);
+  });
+
+  it('decodes the same small reference table for names and relationships', () => {
+    expect(rules('<label for="a&#98;">Name</label><input id="ab">')).toEqual([]);
+    expect(rules('<label for="ab">Name</label><input id="a&#x62;">')).toEqual([]);
+    expect(rules('<button>&#32;</button><button>&nbsp;</button><button>&#x20;</button>')).toEqual([
+      'button-name',
+      'button-name',
+      'button-name',
+    ]);
+    expect(
+      rules(
+        '<button aria-label="&nbsp;"></button><span id="n">&#xA0;</span><button aria-labelledby="n"></button>',
+      ),
+    ).toEqual(['button-name', 'button-name']);
+    expect(
+      rules('<span id="a&amp;b">Name</span><button aria-labelledby="a&#38;b"></button>'),
+    ).toEqual([]);
+    expect(rules('<i id="ab"></i><i id="a&#98;"></i><p aria-describedby="a&#x62;"></p>')).toEqual([
+      'duplicate-id',
+    ]);
+    expect(
+      rules('<button>&lt;img&gt;&amp;&quot;&apos;</button><button>&unknown;</button>'),
+    ).toEqual([]);
+    expect(rules('<button>&#0;&#xD800;&#1114112;</button>')).toEqual([]);
+    expect(rules('<span id="😀">Name</span><button aria-labelledby="&#x1f600;"></button>')).toEqual(
+      [],
+    );
+    expect(rules('<button>&#133;</button><button>&#65279;</button>')).toEqual(['button-name']);
+  });
+
+  it('accepts grandfathered languages and requires an extension subtag', () => {
+    for (const lang of [
+      'art-lojban',
+      'cel-gaulish',
+      'en-GB-oed',
+      'i-ami',
+      'i-bnn',
+      'i-default',
+      'i-enochian',
+      'i-hak',
+      'i-klingon',
+      'i-lux',
+      'i-mingo',
+      'i-navajo',
+      'i-pwn',
+      'i-tao',
+      'i-tay',
+      'i-tsu',
+      'no-bok',
+      'no-nyn',
+      'sgn-BE-FR',
+      'sgn-BE-NL',
+      'sgn-CH-DE',
+      'zh-guoyu',
+      'zh-hakka',
+      'zh-min',
+      'zh-min-nan',
+      'zh-xiang',
+      'en-u-ca-gregory',
+      'en-x-a',
+      '{{locale}}',
+    ]) {
+      expect(
+        ruleIds(
+          scanSource(`<html lang="${lang}"><title>Page</title></html>`, { target: 'page.html' })
+            .findings,
+        ),
+        lang,
+      ).toEqual([]);
+    }
+    for (const lang of ['en-u', 'en-a', 'en-x', 'en-u-x-private', 'en-u-ca-a']) {
+      expect(
+        ruleIds(
+          scanSource(`<html lang="${lang}"><title>Page</title></html>`, { target: 'page.html' })
+            .findings,
+        ),
+        lang,
+      ).toEqual(['document-language-invalid']);
+    }
+  });
+
+  it('keeps raw-text title checks and original Unicode locations', () => {
+    expect(
+      ruleIds(
+        scanSource('<html lang="en"><title><img src="x"><button></button></title></html>', {
+          target: 'page.html',
+        }).findings,
+      ),
+    ).toEqual([]);
+    expect(
+      ruleIds(
+        scanSource('<html lang="en"><title>&#32;&nbsp;</title></html>', { target: 'page.html' })
+          .findings,
+      ),
+    ).toEqual(['document-title']);
+    const report = scanSource(
+      '😀<div data-x="<script>"><img src="real.png"></div><script>😀</script>\n😀<button aria-label="&#32;"></button>',
+      { target: 'page.html', fragment: true },
+    );
+    expect(report.findings.map(({ location }) => location)).toEqual([
+      { line: 1, column: 25, excerpt: '<img src="real.png">' },
+      { line: 2, column: 2, excerpt: '<button aria-label="&#32;">' },
+    ]);
+    const link = '<a href="/go"><span aria-hidden="true">😀Save</span></a><!--original-->';
+    expect(
+      scanSource(link, { target: 'page.html', fragment: true }).findings[0].location?.excerpt,
+    ).toBe(link);
+  });
+
+  it('handles deep text and shared cyclic references without recursive rescans', () => {
+    const chain = Array.from(
+      { length: 4000 },
+      (_, at) => `<span id="n${at}" aria-labelledby="n${(at + 1) % 4000}"></span>`,
+    ).join('');
+    const controls = '<button aria-labelledby="n0"></button>'.repeat(1000);
+    expect(rules(chain + controls)).toHaveLength(1000);
+    expect(rules(chain.replace('id="n3999"', 'id="n3999" aria-label="Save"') + controls)).toEqual(
+      [],
+    );
+    expect(
+      rules('<button>' + '<span>'.repeat(4000) + 'Save' + '</span>'.repeat(4000) + '</button>'),
+    ).toEqual([]);
+  });
+});

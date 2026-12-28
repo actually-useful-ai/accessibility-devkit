@@ -275,5 +275,109 @@ class ScannerTests(unittest.TestCase):
             self.assertEqual(process.returncode, 0)
 
 
+    def test_tokenizer_aware_masking(self):
+        self.assertEqual(self._document_rules('<div data-x="<script>"><img src="real.png"></div><script></script>', fragment=True), ['image-alt-missing'])
+        self.assertEqual(self._document_rules("<div data-x='<style>'><img src='real.png'></div><style></style>", fragment=True), ['image-alt-missing'])
+        self.assertEqual(self._document_rules('<div data-x="<!--"><img src="real.png"></div><!-- done -->', fragment=True), ['image-alt-missing'])
+        self.assertEqual(self._document_rules('<button data-x="</button>"></button><script>"<button></button>"</script>', fragment=True), ['button-name'])
+        self.assertEqual(self._document_rules('<button><script aria-label="Save">Save</script></button>', fragment=True), ['button-name'])
+
+    def test_textarea_and_title_text(self):
+        self.assertEqual(self._document_rules('<textarea aria-label="HTML example"><img src="x"><button></button></textarea>', fragment=True), [])
+        self.assertEqual(self._document_rules('<textarea><img src="x"><button></button></textarea>', fragment=True), ['form-label'])
+        self.assertEqual(self._document_rules('<label><textarea>Default text</textarea></label>', fragment=True), ['form-label'])
+        self.assertEqual(self._document_rules('<label>Example<textarea><button></button></textarea></label>', fragment=True), [])
+        self.assertEqual(self._document_rules('<title><img src="x"><button></button></title>', fragment=True), [])
+        self.assertEqual(self._document_rules('<textarea aria-label="Example"><script></textarea><img src="real.png"><script></script>', fragment=True), ['image-alt-missing'])
+
+    def test_hidden_subtrees(self):
+        self.assertEqual(self._document_rules('<div hidden><button></button><input><img src="x"><a href="/go"></a><h1></h1><iframe></iframe></div>', fragment=True), [])
+        self.assertEqual(self._document_rules('<button hidden></button><input hidden><img hidden src="x">', fragment=True), [])
+        self.assertEqual(self._document_rules('<div hidden><div hidden><input></div><button></button></div><button></button>', fragment=True), ['button-name'])
+        self.assertEqual(self._document_rules('<div hidden><span id="n">Name</span><input id="f"><i id="d"></i></div><button aria-labelledby="n"></button><label for="f">Name</label><p id="f"></p><p aria-describedby="d"></p><i id="d"></i>', fragment=True), ['duplicate-id', 'duplicate-id'])
+        self.assertEqual(self._document_rules('<div hidden><span id="d"></span></div><span id="d"></span>', fragment=True), ['duplicate-id'])
+
+    def test_aria_hidden_descendant_names(self):
+        self.assertEqual(self._document_rules('<button><span aria-hidden="true">Save</span></button>', fragment=True), ['button-name'])
+        self.assertEqual(self._document_rules('<a href="/go"><span aria-hidden="true">Save</span></a>', fragment=True), ['link-purpose'])
+        self.assertEqual(self._document_rules('<h1><span aria-hidden="true">Save</span></h1>', fragment=True), ['empty-heading'])
+        self.assertEqual(self._document_rules('<button><span aria-hidden="true"><img alt="Save" src="x"><span aria-label="Save"></span></span></button>', fragment=True), ['button-name'])
+        self.assertEqual(self._document_rules('<button>Save<span aria-hidden="true">decoration</span></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<button><span hidden>Save</span></button>', fragment=True), ['button-name'])
+        self.assertEqual(self._document_rules('<a href="/go">Read<span aria-hidden="true">this</span>more</a>', fragment=True), ['link-purpose'])
+
+    def test_aria_hidden_ancestor_focus(self):
+        self.assertEqual(self._document_rules('<div aria-hidden="true"><button>Save</button><a href="/go">Go</a><input aria-label="Name"><div tabindex="0"></div></div>', fragment=True), ['aria-hidden-focus', 'aria-hidden-focus', 'aria-hidden-focus', 'aria-hidden-focus'])
+        self.assertEqual(self._document_rules('<div aria-hidden="true"><div aria-hidden="false"><button>Save</button></div></div>', fragment=True), ['aria-hidden-focus'])
+        self.assertEqual(self._document_rules('<div aria-hidden="true"><button disabled>Save</button><div tabindex="-1"></div><input type="hidden"></div><button>Save</button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<div hidden aria-hidden="true"><button>Save</button></div>', fragment=True), [])
+
+    def test_nonempty_referenced_names(self):
+        self.assertEqual(self._document_rules('<span id="n"></span><button aria-labelledby="n"></button>', fragment=True), ['button-name'])
+        self.assertEqual(self._document_rules('<span id="n">&#32;</span><button aria-labelledby="missing n"></button><input aria-labelledby="n"><a href="/go" aria-labelledby="n"></a><h1 aria-labelledby="n"></h1>', fragment=True), ['form-label', 'link-purpose', 'button-name', 'empty-heading'])
+        self.assertEqual(self._document_rules('<span id="n">Name</span><button aria-labelledby="n"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<span id="n" aria-label="Name"></span><button aria-labelledby="n"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<img id="n" src="x" alt="Name"><button aria-labelledby="n"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<span id="n"><img src="x" alt="Name"></span><button aria-labelledby="n"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<span hidden id="n"><span hidden>Name</span></span><button aria-labelledby="n"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<div aria-hidden="true"><span id="n">Name</span></div><button aria-labelledby="n"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<span id="a" aria-labelledby="b"></span><span id="b" aria-labelledby="a"></span><button aria-labelledby="a"></button><button aria-labelledby="b"></button>', fragment=True), ['button-name', 'button-name'])
+        self.assertEqual(self._document_rules('<span id="a" aria-labelledby="b"></span><span id="b" aria-labelledby="a c"></span><span id="c" aria-label="Save"></span><button aria-labelledby="a"></button><button aria-labelledby="b"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<button id="self" aria-labelledby="self"></button>', fragment=True), ['button-name'])
+        self.assertEqual(self._document_rules('<button id="self" aria-labelledby="self">Save</button>', fragment=True), [])
+
+    def test_button_labels(self):
+        self.assertEqual(self._document_rules('<label for="b">Save</label><button id="b"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<label>Save<button></button></label>', fragment=True), [])
+        self.assertEqual(self._document_rules('<label><span>Save</span><span><button></button></span></label>', fragment=True), [])
+        self.assertEqual(self._document_rules('<label>Save<button></button><button></button></label>', fragment=True), ['button-name'])
+        self.assertEqual(self._document_rules('<label for="b"><img src="x" alt="Save"></label><button id="b"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<label for="b"></label><button id="b"></button>', fragment=True), ['button-name'])
+        self.assertEqual(self._document_rules('<label><span aria-hidden="true">Save</span><button></button></label>', fragment=True), ['button-name'])
+
+    def test_empty_area_alternatives(self):
+        self.assertEqual(self._document_rules('<area href="/go" alt="">', fragment=True), ['image-alt-missing'])
+        self.assertEqual(self._document_rules('<area href="/go" alt="&#32;&nbsp;">', fragment=True), ['image-alt-missing'])
+        self.assertEqual(self._document_rules('<area href="/go" alt="" aria-label="Go">', fragment=True), [])
+        self.assertEqual(self._document_rules('<area href="/go" alt="Go"><area alt=""><img src="x" alt="">', fragment=True), [])
+        self.assertEqual(self._document_rules('<input type="image" src="x" alt="">', fragment=True), ['image-alt-missing'])
+
+    def test_character_references(self):
+        self.assertEqual(self._document_rules('<label for="a&#98;">Name</label><input id="ab">', fragment=True), [])
+        self.assertEqual(self._document_rules('<label for="ab">Name</label><input id="a&#x62;">', fragment=True), [])
+        self.assertEqual(self._document_rules('<button>&#32;</button><button>&nbsp;</button><button>&#x20;</button>', fragment=True), ['button-name', 'button-name', 'button-name'])
+        self.assertEqual(self._document_rules('<button aria-label="&nbsp;"></button><span id="n">&#xA0;</span><button aria-labelledby="n"></button>', fragment=True), ['button-name', 'button-name'])
+        self.assertEqual(self._document_rules('<span id="a&amp;b">Name</span><button aria-labelledby="a&#38;b"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<i id="ab"></i><i id="a&#98;"></i><p aria-describedby="a&#x62;"></p>', fragment=True), ['duplicate-id'])
+        self.assertEqual(self._document_rules('<button>&lt;img&gt;&amp;&quot;&apos;</button><button>&unknown;</button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<button>&#0;&#xD800;&#1114112;</button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<span id="😀">Name</span><button aria-labelledby="&#x1f600;"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<button>&#133;</button><button>&#65279;</button>', fragment=True), ['button-name'])
+
+    def test_grandfathered_languages_and_extension_subtags(self):
+        for lang in ['art-lojban', 'cel-gaulish', 'en-GB-oed', 'i-ami', 'i-bnn', 'i-default', 'i-enochian', 'i-hak', 'i-klingon', 'i-lux', 'i-mingo', 'i-navajo', 'i-pwn', 'i-tao', 'i-tay', 'i-tsu', 'no-bok', 'no-nyn', 'sgn-BE-FR', 'sgn-BE-NL', 'sgn-CH-DE', 'zh-guoyu', 'zh-hakka', 'zh-min', 'zh-min-nan', 'zh-xiang', 'en-u-ca-gregory', 'en-x-a', '{{locale}}']:
+            self.assertEqual(self._document_rules(f'<html lang="{lang}"><title>Page</title></html>'), [], lang)
+        for lang in ['en-u', 'en-a', 'en-x', 'en-u-x-private', 'en-u-ca-a']:
+            self.assertEqual(self._document_rules(f'<html lang="{lang}"><title>Page</title></html>'), ['document-language-invalid'], lang)
+
+    def test_raw_text_titles_and_original_unicode_locations(self):
+        self.assertEqual(self._document_rules('<html lang="en"><title><img src="x"><button></button></title></html>'), [])
+        self.assertEqual(self._document_rules('<html lang="en"><title>&#32;&nbsp;</title></html>'), ['document-title'])
+        report = scan_source('😀<div data-x="<script>"><img src="real.png"></div><script>😀</script>\n😀<button aria-label="&#32;"></button>', target='page.html', fragment=True)
+        self.assertEqual([finding['location'] for finding in report['findings']], [
+            {'line': 1, 'column': 25, 'excerpt': '<img src="real.png">'},
+            {'line': 2, 'column': 2, 'excerpt': '<button aria-label="&#32;">'},
+        ])
+        link = '<a href="/go"><span aria-hidden="true">😀Save</span></a><!--original-->'
+        self.assertEqual(scan_source(link, target='page.html', fragment=True)['findings'][0]['location']['excerpt'], link)
+
+    def test_deep_text_and_shared_cyclic_references(self):
+        chain = ''.join(f'<span id="n{at}" aria-labelledby="n{(at + 1) % 4000}"></span>' for at in range(4000))
+        controls = '<button aria-labelledby="n0"></button>' * 1000
+        self.assertEqual(len(self._document_rules(chain + controls, fragment=True)), 1000)
+        self.assertEqual(self._document_rules(chain.replace('id="n3999"', 'id="n3999" aria-label="Save"') + controls, fragment=True), [])
+        self.assertEqual(self._document_rules('<button>' + '<span>' * 4000 + 'Save' + '</span>' * 4000 + '</button>', fragment=True), [])
+
+
 if __name__ == "__main__":
     unittest.main()

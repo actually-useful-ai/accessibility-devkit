@@ -37,6 +37,7 @@ function memoryStore(): KeyValueStore {
 afterEach(() => {
   document.body.innerHTML = '';
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('session timeout', () => {
@@ -133,6 +134,129 @@ describe('session timeout limits', () => {
 });
 
 describe('field memory (redundant entry)', () => {
+  it.each([false, true])(
+    'keeps renamed and replaced passwords excluded (revealed: %s)',
+    (revealed) => {
+      const store = memoryStore();
+      document.body.innerHTML =
+        '<form><input name="password" type="password" value="secret" /></form>';
+      const form = document.querySelector('form')!;
+      const memory = createFieldMemory(form, { storageKey: 'rename', storage: store });
+      try {
+        const password = form.querySelector('input')!;
+        if (revealed) {
+          password.type = 'text';
+          memory.save();
+        }
+        password.name = 'passphrase';
+        const replacement = document.createElement('input');
+        replacement.name = 'passphrase';
+        replacement.value = password.value;
+        password.replaceWith(replacement);
+        memory.save();
+        expect(JSON.parse(store.getItem('rename')!)).toEqual({});
+      } finally {
+        memory.stop();
+      }
+    },
+  );
+
+  it.each(['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc'])(
+    'checks live autocomplete tokens before saving %s',
+    (token) => {
+      const store = memoryStore();
+      document.body.innerHTML = '<form><input name="entry" value="Ada" /></form>';
+      const form = document.querySelector('form')!;
+      const memory = createFieldMemory(form, { storageKey: 'live', storage: store });
+      try {
+        memory.save();
+        const field = document.createElement('input');
+        field.name = 'renamed';
+        field.value = 'secret';
+        field.setAttribute('autocomplete', `section-checkout ${token.toUpperCase()}`);
+        form.querySelector('input')!.replaceWith(field);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(JSON.parse(store.getItem('live')!)).toEqual({});
+      } finally {
+        memory.stop();
+      }
+    },
+  );
+
+  it('checks a live password type before saving a renamed field', () => {
+    const store = memoryStore();
+    document.body.innerHTML = '<form><input name="entry" value="Ada" /></form>';
+    const form = document.querySelector('form')!;
+    const memory = createFieldMemory(form, { storageKey: 'live', storage: store });
+    try {
+      memory.save();
+      const field = form.querySelector('input')!;
+      field.name = 'credential';
+      field.type = 'password';
+      field.value = 'secret';
+      memory.save();
+      expect(JSON.parse(store.getItem('live')!)).toEqual({});
+    } finally {
+      memory.stop();
+    }
+  });
+
+  it.each(['storage', 'listener'])('cleans up when initialization fails in %s setup', (failure) => {
+    const store = memoryStore();
+    const writes = vi.spyOn(store, 'setItem');
+    document.body.innerHTML = '<form><input name="name" value="Ada" /></form>';
+    const form = document.querySelector('form')!;
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe');
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    const error = new Error('Unavailable');
+    if (failure === 'storage') {
+      vi.spyOn(store, 'getItem').mockImplementation(() => {
+        throw error;
+      });
+    } else {
+      const add = form.addEventListener.bind(form);
+      vi.spyOn(form, 'addEventListener').mockImplementation((...args) => {
+        add(...args);
+        if (args[0] === 'change') throw error;
+      });
+    }
+
+    expect(() => createFieldMemory(form, { storageKey: 'failed', storage: store })).toThrow(error);
+    form.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('change'));
+    expect(writes).not.toHaveBeenCalled();
+    expect(disconnect.mock.contexts).toEqual(observe.mock.contexts);
+  });
+
+  it('tracks intermediate password names across delivered mutations and stops observing', async () => {
+    const store = memoryStore();
+    document.body.innerHTML =
+      '<form><input name="password" type="password" value="secret" /></form>';
+    const form = document.querySelector('form')!;
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe');
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    const memory = createFieldMemory(form, { storageKey: 'names', storage: store });
+    try {
+      const password = form.querySelector('input')!;
+      password.type = 'text';
+      password.name = 'intermediate';
+      password.name = 'final';
+      await Promise.resolve();
+      form.innerHTML =
+        '<input name="intermediate" value="secret" /><input name="final" value="secret" />';
+      form.dispatchEvent(new Event('change'));
+      expect(JSON.parse(store.getItem('names')!)).toEqual({});
+    } finally {
+      memory.stop();
+    }
+
+    const writes = vi.spyOn(store, 'setItem');
+    form.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('change'));
+    expect(writes).not.toHaveBeenCalled();
+    expect(disconnect.mock.contexts).toEqual(observe.mock.contexts);
+  });
+
   it('never stores passwords, one-time codes, card details or hidden values', () => {
     const store = memoryStore();
     document.body.innerHTML = `

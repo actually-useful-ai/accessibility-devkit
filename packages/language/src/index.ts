@@ -18,10 +18,26 @@ import {
 
 /** Splits text into sentences on terminal punctuation. */
 function splitSentences(text: string): string[] {
-  return text
-    .split(/[.!?]+(?:\s|$)/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const sentences: string[] = [];
+  let start = 0;
+  for (const match of text.matchAll(/([.!?]+)(["'”’)\]}]*)(?:\s+|$)/g)) {
+    const before = text.slice(start, match.index);
+    const end = match.index + match[0].length;
+    // Honorifics and dotted abbreviations can contain a full stop followed by
+    // a space. A closing quote or bracket still marks the end of a sentence.
+    if (
+      match[1] === '.' &&
+      match[2] === '' &&
+      end < text.length &&
+      /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.)+[A-Za-z])$/i.test(before)
+    ) {
+      continue;
+    }
+    sentences.push(`${before}${match[2]}`.trim());
+    start = end;
+  }
+  sentences.push(text.slice(start).trim());
+  return sentences.filter(Boolean);
 }
 
 /** Splits text into word tokens, keeping internal apostrophes and hyphens. */
@@ -60,7 +76,12 @@ export type ReadabilityScores = ReadableTextAnalysis;
  * ```
  */
 export function readabilityScores(text: string): ReadabilityScores {
-  return analyzeReadableText(text);
+  // Supply the shared scorer with explicit sentence boundaries. Replacing
+  // internal punctuation leaves its word, letter and syllable counts intact.
+  const normalized = splitSentences(text)
+    .map((sentence) => sentence.replace(/[.!?]/g, ','))
+    .join('. ');
+  return analyzeReadableText(normalized || text);
 }
 
 /** A coarse reading-difficulty band. */
@@ -145,13 +166,23 @@ function escapeRegExp(value: string): string {
 }
 
 /**
+ * Options for making abbreviation expansions visible in the text.
+ */
+export interface AbbreviationOptions {
+  /** Append the expansion in parentheses at first use. Defaults to false. */
+  expandFirstUse?: boolean;
+}
+
+/**
  * Wraps the first occurrence of each abbreviation in an `<abbr>` element with a
- * `title`, so its expansion is available to everyone (WCAG 3.1.4). Existing
+ * `title`. Set `expandFirstUse` to also show the expansion in visible text for
+ * keyboard and touch readers (WCAG 3.1.4). Existing
  * `<abbr>` elements and their contents are left untouched, and only whole-word
  * matches in text nodes are annotated.
  *
  * @param root - The subtree to annotate
  * @param glossary - Map of abbreviation to its expansion, e.g. `{ WCAG: 'Web Content Accessibility Guidelines' }`
+ * @param options - Whether to show the expansion visibly at first use
  * @returns The number of abbreviations annotated
  *
  * @example
@@ -159,7 +190,11 @@ function escapeRegExp(value: string): string {
  * annotateAbbreviations(article, { WCAG: 'Web Content Accessibility Guidelines' });
  * ```
  */
-export function annotateAbbreviations(root: HTMLElement, glossary: Record<string, string>): number {
+export function annotateAbbreviations(
+  root: HTMLElement,
+  glossary: Record<string, string>,
+  options: AbbreviationOptions = {},
+): number {
   const remaining = new Map(Object.entries(glossary));
   if (remaining.size === 0) return 0;
 
@@ -195,6 +230,9 @@ export function annotateAbbreviations(root: HTMLElement, glossary: Record<string
       abbrEl.title = expansion;
       abbrEl.textContent = abbr;
       after.parentNode?.replaceChild(abbrEl, after);
+      if (options.expandFirstUse) {
+        abbrEl.after(doc.createTextNode(` (${expansion})`));
+      }
 
       remaining.delete(abbr);
       annotated += 1;

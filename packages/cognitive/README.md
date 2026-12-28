@@ -46,6 +46,10 @@ assessTimeLimit({ warningDurationMs: 20_000, extensionCount: 10 });
 
 Remembers what a person entered and restores it, so information already provided in a process is not requested again. Checkboxes, radio buttons and selects are restored along with text. Secrets are never persisted: password fields (also after a "show password" control switches them to text), fields whose `autocomplete` marks a password, one-time code or payment card detail, and hidden and file inputs. Add `data-field-memory="off"` to any other field, or to an element around several, to keep it out of storage too.
 
+I can rename a password field or replace it with a text input under a tracked name without saving its value. Each save checks the current fields and their `autocomplete` tokens. Password exclusions follow observed name and type changes for the lifetime of the helper. I mark any other sensitive field with `data-field-memory="off"`.
+
+I call `memory.stop()` when the form is no longer needed. If setup throws, including when storage cannot be read, the helper removes its observer and listeners before passing the error back to me.
+
 ```ts
 import { createFieldMemory } from '@accessibility-devkit/cognitive';
 

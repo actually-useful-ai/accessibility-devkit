@@ -23,6 +23,8 @@ readingLevel(paragraph).band; // 'easy' | 'moderate' | 'difficult'
 
 Scores return `language: 'en'` and `method: 'english-heuristic'`. Syllables are estimated, not looked up, so results guide editing rather than certify a reading level.
 
+I get two sentences for `He said "stop." Then he left.` Closing quotes and brackets count as part of the sentence ending in both scores and long-sentence checks. Decimal points, common titles such as `Dr.`, and internal periods in abbreviations such as `U.S.` stay within a sentence. I still review ambiguous abbreviations in context.
+
 ## Plain-language Flags
 
 ### findLongSentences / findComplexWords
@@ -40,16 +42,22 @@ findComplexWords(text, 4); // distinct words of 4+ syllables
 
 ### annotateAbbreviations
 
-Wraps the first occurrence of each term in an `<abbr title>` so browsers and assistive technology can read its expansion. A `title` is shown only on mouse hover, so it does not reach keyboard or touch users; also write the expansion out at first use or link a glossary (WCAG 3.1.4). Existing `<abbr>` elements, and the contents of `<script>`, `<style>` and `<textarea>`, are left untouched.
+I pass `{ expandFirstUse: true }` to write each expansion visibly at its first matching occurrence: `WCAG (Web Content Accessibility Guidelines)`. The abbreviation stays inside `<abbr title>`, with the expansion beside it as plain text, so keyboard and touch readers can read it too (WCAG 3.1.4). Existing `<abbr>` elements, and the contents of `<script>`, `<style>` and `<textarea>`, are left untouched.
 
 ```ts
 import { annotateAbbreviations } from '@accessibility-devkit/language';
 
-annotateAbbreviations(article, {
-  WCAG: 'Web Content Accessibility Guidelines',
-  ARIA: 'Accessible Rich Internet Applications',
-});
+annotateAbbreviations(
+  article,
+  {
+    WCAG: 'Web Content Accessibility Guidelines',
+    ARIA: 'Accessible Rich Internet Applications',
+  },
+  { expandFirstUse: true },
+);
 ```
+
+I omit the option or set it to `false` to keep the existing behavior: only the first occurrence is wrapped in `<abbr title>`, with no visible expansion. A title alone does not reliably reach keyboard or touch readers, so I provide a visible expansion or glossary when using that default. The return value remains the number of abbreviations annotated.
 
 ## License
 

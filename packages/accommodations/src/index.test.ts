@@ -60,6 +60,27 @@ describe('accessible color adjustment', () => {
 });
 
 describe('color-vision simulation', () => {
+  it.each<[ColorVisionDeficiency, string, string, string]>([
+    ['protanopia', '#737300', '#8f8f45', '#040409'],
+    ['deuteranopia', '#9c9c00', '#acac37', '#040409'],
+    ['tritanopia', '#ff0000', '#ff6060', '#000606'],
+    ['achromatopsia', '#7f7f7f', '#969696', '#040404'],
+  ])('applies %s in linear light without intermediate rounding', (type, red, tomato, dark) => {
+    expect(simulateColorVisionDeficiency('#ff0000', type)).toBe(red);
+    expect(simulateColorVisionDeficiency('#ff6347', type)).toBe(tomato);
+    expect(simulateColorVisionDeficiency('#010509', type)).toBe(dark);
+  });
+
+  it.each<ColorVisionDeficiency>(['protanopia', 'deuteranopia', 'tritanopia', 'achromatopsia'])(
+    'preserves every neutral shade, including black and white, for %s',
+    (type) => {
+      for (let channel = 0; channel <= 255; channel += 1) {
+        const grey = `#${channel.toString(16).padStart(2, '0').repeat(3)}`;
+        expect(simulateColorVisionDeficiency(grey, type)).toBe(grey);
+      }
+    },
+  );
+
   it('returns a simulated hex color for every supported deficiency type', () => {
     const types: ColorVisionDeficiency[] = [
       'protanopia',
@@ -76,6 +97,38 @@ describe('color-vision simulation', () => {
 });
 
 describe('readable typography', () => {
+  it('restores typography values and their inline priorities', () => {
+    const el = document.createElement('p');
+    const previous = {
+      'font-family': 'serif',
+      'font-size': '18px',
+      'line-height': '1.2',
+      'letter-spacing': '0.1em',
+      'word-spacing': '0.2em',
+    };
+    for (const [property, value] of Object.entries(previous)) {
+      el.style.setProperty(property, value, 'important');
+    }
+    el.style.setProperty('color', 'red', 'important');
+
+    const restore = applyTypographyPreference(el, {
+      fontFamily: 'sans-serif',
+      fontSize: '20px',
+      lineHeight: '1.6',
+      letterSpacing: '0.15em',
+      wordSpacing: '0.3em',
+    });
+    expect(el.style.lineHeight).toBe('1.6');
+    restore();
+
+    for (const [property, value] of Object.entries(previous)) {
+      expect(el.style.getPropertyValue(property)).toBe(value);
+      expect(el.style.getPropertyPriority(property)).toBe('important');
+    }
+    expect(el.style.getPropertyValue('color')).toBe('red');
+    expect(el.style.getPropertyPriority('color')).toBe('important');
+  });
+
   it('applies a dyslexia-friendly font and restores the prior inline styles', () => {
     const el = document.createElement('p');
     el.style.lineHeight = '1';

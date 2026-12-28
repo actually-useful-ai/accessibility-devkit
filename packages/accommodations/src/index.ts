@@ -4,7 +4,6 @@
  * `@accessibility-devkit/motion` so each behavior has one canonical home.
  */
 
-import { simulate } from '@bjornlu/colorblind';
 import { hexToRgb } from '@accessibility-devkit/core';
 
 export {
@@ -16,7 +15,45 @@ export {
   type TextSize,
 } from '@accessibility-devkit/core';
 
+/** Supported color-vision simulations. */
 export type ColorVisionDeficiency = 'protanopia' | 'deuteranopia' | 'tritanopia' | 'achromatopsia';
+
+// Compose the LMS transforms from @bjornlu/colorblind 1.0.3 into linear RGB.
+// Its simulate() rounds both input and output to bytes, losing dark colors
+// before the sRGB conversion. Keep fractions until the final hex conversion.
+// Each row sums to one so neutral shades remain neutral.
+const SIMULATION_MATRICES: Record<ColorVisionDeficiency, readonly (readonly number[])[]> = {
+  protanopia: [
+    [0.17055699, 0.82944301, 0],
+    [0.17055699, 0.82944301, 0],
+    [-0.00451714, 0.00451714, 1],
+  ],
+  deuteranopia: [
+    [0.33066008, 0.66933992, 0],
+    [0.33066008, 0.66933992, 0],
+    [-0.02785538, 0.02785538, 1],
+  ],
+  tritanopia: [
+    [1, 0.12739888, -0.12739888],
+    [0, 0.8739093, 0.1260907],
+    [0, 0.8739093, 0.1260907],
+  ],
+  achromatopsia: [
+    [0.212656, 0.715158, 0.072186],
+    [0.212656, 0.715158, 0.072186],
+    [0.212656, 0.715158, 0.072186],
+  ],
+};
+
+function srgbToLinear(channel: number): number {
+  const value = channel / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function linearToSrgb(channel: number): number {
+  const value = Math.max(0, Math.min(1, channel));
+  return 255 * (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055);
+}
 
 function channelToHex(channel: number): string {
   return Math.max(0, Math.min(255, Math.round(channel)))
@@ -26,15 +63,21 @@ function channelToHex(channel: number): string {
 
 /**
  * Simulate a color-vision deficiency for design review.
- * Simulation does not model CVI, low vision, or an individual's perception.
+ * Apply the transform in linear light, then return an sRGB hex color.
+ * Simulation does not represent CVI, low vision, or an individual's perception.
  */
 export function simulateColorVisionDeficiency(
   color: string,
   deficiency: ColorVisionDeficiency,
 ): string {
-  const [r, g, b] = hexToRgb(color);
-  const result = simulate({ r, g, b }, deficiency);
-  return `#${channelToHex(result.r)}${channelToHex(result.g)}${channelToHex(result.b)}`;
+  const channels = hexToRgb(color).map(srgbToLinear);
+  if (!Object.prototype.hasOwnProperty.call(SIMULATION_MATRICES, deficiency)) {
+    throw new Error('Invalid color deficiency provided');
+  }
+  const result = SIMULATION_MATRICES[deficiency].map((row) =>
+    row.reduce((sum, coefficient, index) => sum + coefficient * channels[index], 0),
+  );
+  return `#${result.map((channel) => channelToHex(linearToSrgb(channel))).join('')}`;
 }
 
 /** Return whether the browser reports a request for greater contrast. */
@@ -127,6 +170,7 @@ export function findHorizontalOverflow(
   return found;
 }
 
+/** Caller-selected font and spacing values. */
 export interface TypographyPreference {
   fontFamily?: string;
   fontSize?: string;
@@ -138,18 +182,18 @@ export interface TypographyPreference {
 /**
  * Apply caller-selected typography. No typeface or spacing is assumed to be
  * universally preferable; the caller must supply the person's preferences.
+ * The returned cleanup restores prior inline values and their priorities.
  */
 export function applyTypographyPreference(
   element: HTMLElement,
   preference: TypographyPreference,
 ): () => void {
-  const previous = {
-    fontFamily: element.style.fontFamily,
-    fontSize: element.style.fontSize,
-    lineHeight: element.style.lineHeight,
-    letterSpacing: element.style.letterSpacing,
-    wordSpacing: element.style.wordSpacing,
-  };
+  const properties = ['font-family', 'font-size', 'line-height', 'letter-spacing', 'word-spacing'];
+  const previous = properties.map((property) => ({
+    property,
+    value: element.style.getPropertyValue(property),
+    priority: element.style.getPropertyPriority(property),
+  }));
 
   if (preference.fontFamily !== undefined) element.style.fontFamily = preference.fontFamily;
   if (preference.fontSize !== undefined) element.style.fontSize = preference.fontSize;
@@ -160,7 +204,9 @@ export function applyTypographyPreference(
   if (preference.wordSpacing !== undefined) element.style.wordSpacing = preference.wordSpacing;
 
   return () => {
-    Object.assign(element.style, previous);
+    for (const { property, value, priority } of previous) {
+      element.style.setProperty(property, value, priority);
+    }
   };
 }
 
