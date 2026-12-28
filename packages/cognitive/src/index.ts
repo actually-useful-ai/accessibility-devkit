@@ -190,6 +190,19 @@ const SECRET_AUTOCOMPLETE = new Set([
 
 type RememberedField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
+const passwordHistory = new WeakMap<
+  HTMLFormElement,
+  { everPassword: WeakSet<Element>; passwordNames: Set<string> }
+>();
+
+function isInput(field: RememberedField): field is HTMLInputElement {
+  return field.tagName === 'INPUT';
+}
+
+function isSelect(field: RememberedField): field is HTMLSelectElement {
+  return field.tagName === 'SELECT';
+}
+
 /**
  * Remembers what a person has entered into a form and restores it, so information
  * already provided in a process is not requested again (WCAG 3.3.7). Values are
@@ -222,8 +235,12 @@ export function createFieldMemory(
 
   // A password field stays excluded after a "show password" control changes its
   // type, or after a framework replaces it with a text input of the same name.
-  const everPassword = new WeakSet<Element>();
-  const passwordNames = new Set<string>();
+  let history = passwordHistory.get(form);
+  if (!history) {
+    history = { everPassword: new WeakSet<Element>(), passwordNames: new Set<string>() };
+    passwordHistory.set(form, history);
+  }
+  const { everPassword, passwordNames } = history;
   const markPassword = (el: Element): void => {
     everPassword.add(el);
     const name = el.getAttribute('name');
@@ -249,9 +266,10 @@ export function createFieldMemory(
         }
       } else {
         record.addedNodes.forEach((node) => {
-          if (!(node instanceof Element)) return;
-          if (node.matches('input[type="password" i]')) markPassword(node);
-          notePasswords(node);
+          if (node.nodeType !== 1) return;
+          const element = node as Element;
+          if (element.matches('input[type="password" i]')) markPassword(element);
+          notePasswords(element);
         });
       }
     }
@@ -279,13 +297,13 @@ export function createFieldMemory(
     if (observer) absorb(observer.takeRecords());
     const values: Record<string, string | string[]> = {};
     for (const field of fields()) {
-      if (field instanceof HTMLInputElement && field.type === 'checkbox') {
+      if (isInput(field) && field.type === 'checkbox') {
         const checked = Array.isArray(values[field.name]) ? (values[field.name] as string[]) : [];
         if (field.checked) checked.push(field.value);
         values[field.name] = checked;
-      } else if (field instanceof HTMLInputElement && field.type === 'radio') {
+      } else if (isInput(field) && field.type === 'radio') {
         if (field.checked) values[field.name] = field.value;
-      } else if (field instanceof HTMLSelectElement && field.multiple) {
+      } else if (isSelect(field) && field.multiple) {
         values[field.name] = Array.from(field.selectedOptions, (option) => option.value);
       } else {
         values[field.name] = field.value;
@@ -307,11 +325,11 @@ export function createFieldMemory(
     for (const field of fields()) {
       if (!Object.prototype.hasOwnProperty.call(values, field.name)) continue;
       const stored = values[field.name];
-      if (field instanceof HTMLInputElement && field.type === 'checkbox') {
+      if (isInput(field) && field.type === 'checkbox') {
         if (Array.isArray(stored)) field.checked = stored.includes(field.value);
-      } else if (field instanceof HTMLInputElement && field.type === 'radio') {
+      } else if (isInput(field) && field.type === 'radio') {
         if (typeof stored === 'string') field.checked = field.value === stored;
-      } else if (field instanceof HTMLSelectElement) {
+      } else if (isSelect(field)) {
         const wanted = Array.isArray(stored) ? stored : [stored];
         const options = Array.from(field.options);
         if (field.multiple) {
@@ -328,6 +346,7 @@ export function createFieldMemory(
 
   const onInput = (): void => save();
   const stop = (): void => {
+    if (observer) absorb(observer.takeRecords());
     observer?.disconnect();
     form.removeEventListener('input', onInput);
     form.removeEventListener('change', onInput);
@@ -388,8 +407,8 @@ export function allowPaste(
   field.onpaste = null;
 
   const allow = (event: Event): void => {
-    const target = event.target;
-    if (target === field || (target instanceof Node && field.contains(target))) {
+    const target = event.target as Node | null;
+    if (target && field.contains(target)) {
       // Capture-phase stop: the field's own blocking listener never runs,
       // and default paste is left intact.
       event.stopImmediatePropagation();

@@ -510,7 +510,7 @@ function errorElements() {
 }
 
 describe('createErrorSummary', () => {
-  it('adds a named region with a heading and linked list, then focuses it', () => {
+  it('adds a focused summary containing an alert with a heading and linked list', () => {
     const { form, email, name } = errorElements();
     const errors = createErrorSummary(form);
     cleanups.push(errors.destroy);
@@ -519,13 +519,14 @@ describe('createErrorSummary', () => {
       { field: name, message: 'Enter a name.' },
     ]);
 
-    const region = form.querySelector<HTMLElement>('[role="region"]')!;
+    const region = form.firstElementChild as HTMLElement;
     expect(form.firstElementChild).toBe(region);
     expect(region.tabIndex).toBe(-1);
     expect(document.activeElement).toBe(region);
     const heading = region.querySelector('h2')!;
     expect(heading.textContent).toBe('There is a problem');
-    expect(region.getAttribute('aria-labelledby')).toBe(heading.id);
+    expect(region.hasAttribute('aria-labelledby')).toBe(false);
+    expect(heading.parentElement!.getAttribute('role')).toBe('alert');
     const links = Array.from(region.querySelectorAll('ul > li > a'));
     expect(links.map((link) => link.textContent)).toEqual([
       'Enter an email address such as name@example.com.',
@@ -587,14 +588,14 @@ describe('createErrorSummary', () => {
     const errors = createErrorSummary(form);
     cleanups.push(errors.destroy);
     errors.show([{ field: email, message: 'First error.' }]);
-    const oldRegion = form.querySelector('[role="region"]')!;
+    const oldRegion = form.querySelector('[role="alert"]')!;
     const oldInline = email.nextElementSibling!;
     errors.show([{ field: name, message: 'Second error.' }]);
     expect(oldRegion.isConnected).toBe(false);
     expect(oldInline.isConnected).toBe(false);
     expect(email.getAttribute('aria-invalid')).toBe('false');
     expect(email.getAttribute('aria-describedby')).toBe('email-hint');
-    expect(form.querySelectorAll('[role="region"]')).toHaveLength(1);
+    expect(form.querySelectorAll('[role="alert"]')).toHaveLength(1);
     expect(form.querySelectorAll('li')).toHaveLength(1);
     errors.clear();
     expect(name.hasAttribute('id')).toBe(false);
@@ -631,12 +632,12 @@ describe('createErrorSummary', () => {
     email.focus();
     errors.show([]);
     expect(document.activeElement).toBe(email);
-    expect(form.querySelector('[role="region"]')).toBeNull();
+    expect(form.querySelector('[role="alert"]')).toBeNull();
     errors.show([{ field: email, message: 'Enter an address.' }]);
     email.focus();
     errors.show([]);
     expect(document.activeElement).toBe(email);
-    expect(form.querySelector('[role="region"]')).toBeNull();
+    expect(form.querySelector('[role="alert"]')).toBeNull();
     expect(email.getAttribute('aria-describedby')).toBe('email-hint');
   });
 
@@ -694,5 +695,109 @@ describe('createErrorSummary', () => {
     expect(link.getAttribute('href')).toBe('#contact%3Aemail%25');
     link.click();
     expect(document.activeElement).toBe(email);
+  });
+});
+
+describe('widget focus regressions', () => {
+  it.each(['close', 'toggle'] as const)(
+    'returns focus before disclosure %s hides its panel',
+    (method) => {
+      const { button, panel } = disclosureElements();
+      panel.innerHTML = '<input>';
+      const disclosure = createDisclosure(button, panel, { initialOpen: true });
+      cleanups.push(disclosure.destroy);
+      panel.querySelector('input')!.focus();
+      let hiddenWhenFocused: boolean | undefined;
+      button.addEventListener('focus', () => {
+        hiddenWhenFocused = panel.hidden;
+      });
+      disclosure[method]();
+      expect(document.activeElement).toBe(button);
+      expect(hiddenWhenFocused).toBe(false);
+      expect(panel.hidden).toBe(true);
+    },
+  );
+
+  it('focuses a fieldset through an error link and restores its tabindex on clear', () => {
+    document.body.innerHTML =
+      '<form><fieldset><legend>Plan</legend><input type="radio" name="plan"></fieldset></form>';
+    const form = document.querySelector('form')!;
+    const field = form.querySelector('fieldset')!;
+    const before = attributes(field);
+    const errors = createErrorSummary(form);
+    cleanups.push(errors.destroy);
+    errors.show([{ field, message: 'Choose a plan.' }]);
+    form.querySelector('a')!.click();
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute('tabindex')).toBe('-1');
+    errors.clear();
+    expect(attributes(field)).toEqual(before);
+  });
+
+  it('focuses an unlabeled outer summary containing an alert with the heading and list', () => {
+    const { form, email } = errorElements();
+    const errors = createErrorSummary(form);
+    cleanups.push(errors.destroy);
+    errors.show([{ field: email, message: 'Enter an email address.' }]);
+    const outer = form.firstElementChild!;
+    expect(outer.tagName).toBe('DIV');
+    expect(outer.getAttribute('tabindex')).toBe('-1');
+    expect(outer.hasAttribute('role')).toBe(false);
+    expect(outer.hasAttribute('aria-labelledby')).toBe(false);
+    expect(document.activeElement).toBe(outer);
+    const alert = outer.firstElementChild!;
+    expect(alert.tagName).toBe('DIV');
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(Array.from(alert.children, (child) => child.tagName)).toEqual(['H2', 'UL']);
+  });
+
+  it.each(['hidden', 'inert', 'style="display:none"', 'style="visibility:hidden"'])(
+    'never selects unavailable tabs or gives them the tab stop: %s',
+    (attribute) => {
+      const { tablist, buttons } = tabElements();
+      const [name, value] = attribute.split('=');
+      buttons[0].setAttribute(name, value?.replace(/"/g, '') ?? '');
+      buttons[0].setAttribute('aria-selected', 'true');
+      const tabs = manageTabs(tablist, { initialIndex: 0 });
+      expect(tabs.selectedIndex()).toBe(1);
+      expect(buttons.map((tab) => tab.tabIndex)).toEqual([-1, 0, -1]);
+      tabs.select(0);
+      buttons[0].click();
+      expect(tabs.selectedIndex()).toBe(1);
+      buttons[1].focus();
+      key(buttons[1], 'ArrowLeft');
+      expect(document.activeElement).toBe(buttons[2]);
+      key(buttons[2], 'Home');
+      expect(document.activeElement).toBe(buttons[1]);
+      expect(buttons[0].tabIndex).toBe(-1);
+    },
+  );
+
+  it('restores the selected tab stop when manual focus leaves the tablist', () => {
+    const { tablist, buttons, panels } = tabElements();
+    manageTabs(tablist, { activation: 'manual' });
+    buttons[0].focus();
+    key(buttons[0], 'ArrowRight');
+    expect(buttons.map((tab) => tab.tabIndex)).toEqual([-1, 0, -1]);
+    panels[0].focus();
+    expect(buttons.map((tab) => tab.tabIndex)).toEqual([0, -1, -1]);
+    buttons[2].focus();
+    buttons[2].dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    expect(buttons.map((tab) => tab.tabIndex)).toEqual([0, -1, -1]);
+  });
+
+  it('sets up and navigates tabs in a same-origin iframe', () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML =
+      '<div><button data-panel="one">One</button><button data-panel="two">Two</button></div><section id="one">One</section><section id="two">Two</section>';
+    const tabs = manageTabs(doc.querySelector('div')!);
+    const buttons = doc.querySelectorAll('button');
+    expect(tabs.selectedIndex()).toBe(0);
+    buttons[0].focus();
+    key(buttons[0], 'ArrowRight');
+    expect(tabs.selectedIndex()).toBe(1);
+    expect(doc.activeElement).toBe(buttons[1]);
   });
 });

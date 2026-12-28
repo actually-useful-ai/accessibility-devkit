@@ -45,6 +45,9 @@ destroy();
 
 The tab stop starts on the selected or checked item, or else the first item that is not disabled, and follows focus after a click. Natively disabled items are skipped; items with `aria-disabled="true"` stay reachable. Left and Right swap on right-to-left pages. `aria-orientation` on the container limits the arrows to one axis, and a `role="tablist"` without it is treated as horizontal so Up and Down still scroll. Keys pressed with Ctrl, Alt or Meta are left to the browser. `destroy()` puts back each item's original `tabindex`.
 
+Items hidden by `hidden`, `inert`, `display: none`, or `visibility: hidden`, including through ancestors, are skipped when choosing a focus target or tab stop.
+Native radio buttons from same-origin iframes retain their checked tab stop and browser arrow-key handling.
+
 ### announceToScreenReader
 
 Posts a message to an ARIA live region. Use `'polite'` for non-urgent status updates and `'assertive'` for errors that need immediate attention.
@@ -57,6 +60,8 @@ announceToScreenReader('Session expired. Please sign in again.', 'assertive');
 ```
 
 While a modal dialog is open, the live region moves inside it: the rest of the page is inert there and would not be announced. For a modal this package does not manage, pass `{ container }` as the third argument.
+
+Moving the live region into a managed dialog removes background inertness applied by that dialog, and closing the dialogs restores the original inert attributes.
 
 The first call creates the live region; later calls reuse it, and make a new one if the page has removed it. Messages sent in the same frame are announced together, so the second does not replace the first.
 
@@ -88,7 +93,13 @@ const dialog = new AccessibleDialog(document.getElementById('confirm-dialog')!, 
 document.getElementById('open-btn')!.addEventListener('click', () => dialog.open());
 ```
 
-The constructor sets `aria-modal="true"` and `role="dialog"` if not already present, and hides the element until `open()` is called. A `<dialog>` element is shown with `showModal()`. A dialog with nothing focusable inside takes focus itself. Prefer a real `<dialog>`: the browser then makes the rest of the page inert. For any other element, `open()` sets `inert` on everything outside the dialog and `close()` removes it, so a pointer or switch cannot reach the page behind; put the dialog outside any container that must stay usable. `destroy()` on an open dialog closes it first. When dialogs are stacked, Escape closes only the one opened last; with `closeOnEscape: false`, Escape leaves the dialog open and focus inside it.
+The constructor sets `aria-modal="true"` and `role="dialog"` if not already present, and hides the element until `open()` is called. A `<dialog>` element is shown with `showModal()`. A custom dialog with nothing focusable inside takes focus itself. Prefer a real `<dialog>`: the browser then makes the rest of the page inert. For any other element, `open()` sets `inert` on everything outside the dialog and `close()` removes it, so a pointer or switch cannot reach the page behind; put the dialog outside any container that must stay usable. `destroy()` on an open dialog closes it first. When dialogs are stacked, Escape closes only the one opened last; with `closeOnEscape: false`, Escape leaves the dialog open and focus inside it.
+
+Stacked sibling and nested dialogs keep the topmost dialog and its ancestors usable, and closing them in either order restores the original inert attributes exactly.
+If a containing custom dialog closes first, it remains rendered until its open descendants close.
+`destroy()` follows the normal close path, including hiding the dialog, clearing modal state, returning focus, and calling `onClose` once.
+If `showModal()` throws, the fallback applies background inertness and a focus trap just as a custom dialog does.
+Native `<dialog>` elements receive no added `tabindex`; focus moves to a focusable descendant or stays with the browser's chosen target.
 
 ### AccessibleMenu
 
@@ -108,6 +119,11 @@ menu.destroy();
 ```
 
 The trigger automatically receives `aria-haspopup="true"` and `aria-expanded` is toggled on open/close. Choosing an item closes the menu and returns focus to the trigger. Tab closes the menu and moves on from the trigger. A click elsewhere closes the menu and leaves focus where the click put it.
+
+Clicks on items with `aria-disabled="true"` are canceled before reaching item handlers, including navigation from links.
+Menus default to vertical navigation with Up/Down and Home/End; Left/Right remain untouched unless `aria-orientation="horizontal"` is specified.
+Opening skips items hidden by attributes or computed styles, including hidden or inert ancestors.
+Menu items supplied from a same-origin iframe retain native button and link activation behavior.
 
 ## Disclosures, tabs, and form errors
 
@@ -138,6 +154,8 @@ disclosure.destroy();
 Omit the options to start closed. `onToggle` runs once per state change,
 after the attributes update, and does not run during setup. `destroy()` restores
 every changed attribute, including any generated ID and the earlier button type.
+
+Closing or toggling a disclosure closed returns focus to its button before hiding the panel when focus is inside it.
 
 ### createTabs
 
@@ -179,6 +197,10 @@ including disabled tabs. `select()` leaves focus in place and ignores invalid or
 disabled indices. With no enabled tabs, `selectedIndex()` is `-1` and all panels are
 hidden. Missing or repeated panel references throw before changing attributes.
 
+Hidden or inert tabs, including those hidden by computed styles or ancestors, cannot be selected or receive the tab stop.
+In manual mode, focus leaving the tab list restores the tab stop to the selected tab.
+Tab lists supplied from same-origin iframes use their own document's elements and focus state.
+
 The helper assigns roles, labels, selection, visibility, and one tab stop.
 Panels receive `tabindex="0"` only when they lack visible, enabled content in the
 keyboard tab order. Panel focusability is checked during setup and selection.
@@ -209,8 +231,11 @@ errors.clear();
 errors.destroy();
 ```
 
-Call `show()` after validation. It replaces earlier errors, inserts a named region
-with a heading and linked list at the start of the form, and focuses the summary.
+Call `show()` after validation. It replaces earlier errors and inserts an outer
+`<div tabindex="-1">` containing a `<div role="alert">` with the heading and linked
+list at the start of the form. Focus moves to the outer div, which has no `role`
+or `aria-labelledby`, following the GOV.UK Design System error-summary structure.
+Links to fields that cannot take focus add `tabindex="-1"` before focusing them, and `clear()` restores the original attribute.
 Each link focuses its field. Inline messages are added beside the fields, which
 receive `aria-invalid="true"` and extra `aria-describedby` references. Headings and
 messages are plain text, including any characters that look like HTML.

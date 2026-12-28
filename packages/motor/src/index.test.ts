@@ -249,3 +249,24 @@ describe('review fixes', () => {
     ).toThrow(RangeError);
   });
 });
+
+describe('keyboard drag modifier regression', () => {
+  it.each(['altKey', 'ctrlKey', 'metaKey'])('leaves arrows with %s untouched', (modifier) => {
+    const handle = document.createElement('div');
+    document.body.appendChild(handle);
+    const onMove = vi.fn();
+    const stop = makeKeyboardDraggable(handle, { onMove });
+    try {
+      for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+        const event = new KeyboardEvent('keydown', { key, cancelable: true, [modifier]: true });
+        handle.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      expect(onMove).not.toHaveBeenCalled();
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true }));
+      expect(onMove).toHaveBeenCalledWith({ dx: 1, dy: 0 });
+    } finally {
+      stop();
+    }
+  });
+});

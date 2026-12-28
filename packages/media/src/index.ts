@@ -93,7 +93,7 @@ export function auditMedia(root: ParentNode = document.body): MediaFinding[] {
   const mediaElements = Array.from(root.querySelectorAll<HTMLMediaElement>('audio, video'));
 
   for (const media of mediaElements) {
-    if (media instanceof HTMLVideoElement && !hasCaptions(media)) {
+    if (media.tagName === 'VIDEO' && !hasCaptions(media as HTMLVideoElement)) {
       findings.push({
         element: media,
         issue: 'missing-captions',
@@ -218,6 +218,8 @@ export function linkTranscript(media: HTMLMediaElement, transcript: HTMLElement)
   media.setAttribute('aria-details', Array.from(ids).join(' '));
 }
 
+const transcriptLinks = new WeakMap<HTMLMediaElement, HTMLAnchorElement>();
+
 /**
  * Inserts a visible link to the transcript straight after the media element,
  * so anyone can reach it by sight, keyboard, or screen reader. A missing `id`
@@ -240,11 +242,17 @@ export function addTranscriptLink(
   text = 'Transcript',
 ): HTMLAnchorElement {
   const href = `#${ensureTranscriptId(transcript)}`;
+  const existing = transcriptLinks.get(media);
+  if (existing?.isConnected && existing.getAttribute('href') === href) return existing;
   const next = media.nextElementSibling;
-  if (next instanceof HTMLAnchorElement && next.getAttribute('href') === href) return next;
-  const link = document.createElement('a');
+  if (next?.tagName === 'A' && next.getAttribute('href') === href) {
+    transcriptLinks.set(media, next as HTMLAnchorElement);
+    return next as HTMLAnchorElement;
+  }
+  const link = media.ownerDocument.createElement('a');
   link.href = href;
   link.textContent = text;
   media.insertAdjacentElement('afterend', link);
+  transcriptLinks.set(media, link);
   return link;
 }

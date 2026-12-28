@@ -1,3 +1,5 @@
+import { isVisible } from './visibility';
+
 /** Options for a disclosure button and its panel. */
 export interface DisclosureOptions {
   /** Whether the panel starts open (default: false). */
@@ -91,6 +93,7 @@ export function createDisclosure(
 
   function setOpen(value: boolean): void {
     if (destroyed || value === open) return;
+    if (!value && panel.contains(panel.ownerDocument.activeElement)) button.focus();
     open = value;
     render();
     options.onToggle?.(open);
@@ -155,7 +158,7 @@ export function createTabs(
   const document = tablist.ownerDocument;
   const tabs = Array.from(tablist.children).filter(
     (element): element is HTMLElement =>
-      element instanceof HTMLElement &&
+      element.nodeType === 1 &&
       (element.hasAttribute('aria-controls') || element.hasAttribute('data-panel')),
   );
   // Validate every reference before changing the existing markup.
@@ -173,10 +176,10 @@ export function createTabs(
   let selected = -1;
   let destroyed = false;
   const enabled = (index: number): boolean =>
-    Number.isInteger(index) && !!tabs[index] && !isDisabled(tabs[index]);
+    Number.isInteger(index) && !!tabs[index] && !isDisabled(tabs[index]) && isVisible(tabs[index]);
 
   function setTabStop(index: number): void {
-    tabs.forEach((tab, i) => saved.set(tab, 'tabindex', i === index ? '0' : '-1'));
+    tabs.forEach((tab, i) => saved.set(tab, 'tabindex', i === index && enabled(i) ? '0' : '-1'));
   }
 
   function render(): void {
@@ -199,6 +202,12 @@ export function createTabs(
     if (!enabled(index)) return;
     setTabStop(index);
     if (options.activation !== 'manual') select(index);
+  }
+
+  function onFocusOut(event: FocusEvent): void {
+    if (options.activation === 'manual' && !tablist.contains(event.relatedTarget as Node | null)) {
+      setTabStop(selected);
+    }
   }
 
   function onClick(event: MouseEvent): void {
@@ -259,6 +268,7 @@ export function createTabs(
   });
   render();
   tablist.addEventListener('focusin', onFocusIn);
+  tablist.addEventListener('focusout', onFocusOut);
   tablist.addEventListener('click', onClick);
   tablist.addEventListener('keydown', onKeyDown);
 
@@ -269,6 +279,7 @@ export function createTabs(
       if (destroyed) return;
       destroyed = true;
       tablist.removeEventListener('focusin', onFocusIn);
+      tablist.removeEventListener('focusout', onFocusOut);
       tablist.removeEventListener('click', onClick);
       tablist.removeEventListener('keydown', onKeyDown);
       saved.restore();
@@ -279,7 +290,7 @@ export function createTabs(
 /**
  * Presents field errors for WCAG 3.3.1 and 3.3.3. Supply messages that identify
  * each problem and explain how to fix it when a correction is known.
- * `show(errors)` replaces earlier errors, prepends a named summary region to the
+ * `show(errors)` replaces earlier errors, prepends a focusable summary containing an alert to the
  * form, and focuses it. Links focus fields; inline messages extend their existing
  * descriptions. All supplied text is inserted as text, never as HTML.
  * `clear()` removes added content and restores attributes; `destroy()` also ends
@@ -312,14 +323,15 @@ export function createErrorSummary(
     if (errors.length === 0) return;
 
     summary = document.createElement('div');
-    summary.setAttribute('role', 'region');
     summary.setAttribute('tabindex', '-1');
     const heading = document.createElement('h2');
     heading.id = uniqueId(document, 'error-summary-heading');
     heading.textContent = options.heading ?? 'There is a problem';
-    summary.setAttribute('aria-labelledby', heading.id);
     const list = document.createElement('ul');
-    summary.append(heading, list);
+    const alert = document.createElement('div');
+    alert.setAttribute('role', 'alert');
+    alert.append(heading, list);
+    summary.appendChild(alert);
 
     for (const { field, message } of errors) {
       if (!field.id) saved.set(field, 'id', uniqueId(document, 'error-field'));
@@ -339,6 +351,10 @@ export function createErrorSummary(
       const onClick = (event: MouseEvent): void => {
         event.preventDefault();
         field.focus();
+        if (document.activeElement !== field) {
+          saved.set(field, 'tabindex', '-1');
+          field.focus();
+        }
       };
       link.addEventListener('click', onClick);
       listeners.push({ link, onClick });

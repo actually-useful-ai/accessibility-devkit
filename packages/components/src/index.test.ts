@@ -515,3 +515,224 @@ describe('dialog and radio fixes', () => {
     destroy();
   });
 });
+
+describe('dialog, menu, and focus regressions', () => {
+  const cleanups: (() => void)[] = [];
+  afterEach(async () => {
+    cleanups
+      .splice(0)
+      .reverse()
+      .forEach((cleanup) => cleanup());
+    await settle();
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+  const manageDialog = (element: HTMLElement, options = {}) => {
+    const dialog = new AccessibleDialog(element, options);
+    cleanups.push(() => dialog.destroy());
+    return dialog;
+  };
+  const manageMenu = (
+    list: HTMLElement,
+    trigger = document.querySelector<HTMLElement>('#trigger')!,
+  ) => {
+    const menu = new AccessibleMenu(trigger, list);
+    cleanups.push(() => menu.destroy());
+    return menu;
+  };
+
+  it.each(['siblings', 'nested'])(
+    'restores inert states for %s closed in either order',
+    async (layout) => {
+      for (const lowerFirst of [false, true]) {
+        document.body.innerHTML = `<button id="trigger">Open</button><aside inert="original"></aside>
+          <main inert="container"><div id="a"><button>A</button>${layout === 'nested' ? '<div id="b"><button>B</button></div>' : ''}</div></main>
+          ${layout === 'siblings' ? '<section><div id="b" inert="dialog"><button>B</button></div></section>' : ''}`;
+        const elements = Array.from(document.body.querySelectorAll('*'));
+        const original = elements.map((element) => element.getAttribute('inert'));
+        const a = document.getElementById('a')!;
+        const b = document.getElementById('b')!;
+        const first = manageDialog(a);
+        const second = manageDialog(b);
+        first.open();
+        second.open();
+        expect(b.closest('[inert]')).toBeNull();
+        expect(document.getElementById('trigger')!.hasAttribute('inert')).toBe(true);
+        if (lowerFirst) {
+          first.close();
+          expect(b.closest('[inert]')).toBeNull();
+          expect(b.closest('[hidden]')).toBeNull();
+          expect(document.getElementById('trigger')!.hasAttribute('inert')).toBe(true);
+          second.close();
+        } else {
+          second.close();
+          expect(a.closest('[inert]')).toBeNull();
+          expect(document.getElementById('trigger')!.hasAttribute('inert')).toBe(true);
+          first.close();
+        }
+        expect(elements.map((element) => element.getAttribute('inert'))).toEqual(original);
+        first.destroy();
+        second.destroy();
+        await settle();
+      }
+    },
+  );
+
+  it('removes managed inertness from a live region moved into an open dialog', async () => {
+    document.body.innerHTML = '<aside inert="original"></aside><div id="d"></div><main></main>';
+    announceToScreenReader('Ready');
+    await nextFrame();
+    const region = document.querySelector<HTMLElement>('[aria-live]')!;
+    const dialog = manageDialog(document.getElementById('d')!);
+    dialog.open();
+    expect(region.hasAttribute('inert')).toBe(true);
+    announceToScreenReader('Saved');
+    await nextFrame();
+    expect(region.closest('[inert]')).toBeNull();
+    dialog.close();
+    announceToScreenReader('Closed');
+    await nextFrame();
+    expect(region.parentElement).toBe(document.body);
+    expect(region.hasAttribute('inert')).toBe(false);
+    expect(document.querySelectorAll('[inert]')).toHaveLength(1);
+    expect(document.querySelector('aside')!.getAttribute('inert')).toBe('original');
+  });
+
+  it('closes an open custom dialog on destroy and returns focus once', async () => {
+    document.body.innerHTML = '<button id="trigger">Open</button><div id="d"></div>';
+    const trigger = document.getElementById('trigger')!;
+    const element = document.getElementById('d')!;
+    const onClose = vi.fn();
+    const dialog = manageDialog(element, { onClose });
+    trigger.focus();
+    dialog.open();
+    await settle();
+    dialog.destroy();
+    await settle();
+    expect(element.hidden).toBe(true);
+    expect(element.getAttribute('aria-hidden')).toBe('true');
+    expect(document.activeElement).toBe(trigger);
+    expect(document.querySelector('[inert]')).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    dialog.destroy();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes the background inert when showModal throws and traps focus', async () => {
+    document.body.innerHTML =
+      '<button id="trigger">Open</button><dialog><button id="inside">OK</button></dialog>';
+    const element = document.querySelector('dialog')!;
+    element.showModal = () => {
+      throw new Error('Unavailable');
+    };
+    const dialog = manageDialog(element);
+    dialog.open();
+    expect(document.getElementById('trigger')!.hasAttribute('inert')).toBe(true);
+    await settle();
+    document.getElementById('trigger')!.focus();
+    expect(element.contains(document.activeElement)).toBe(true);
+    expect(element.getAttribute('aria-modal')).toBe('true');
+    dialog.close();
+    expect(document.querySelector('[inert]')).toBeNull();
+  });
+
+  it('does not add tabindex to native dialogs and focuses a descendant', async () => {
+    document.body.innerHTML = '<dialog><button>OK</button></dialog>';
+    const element = document.querySelector('dialog')!;
+    const dialog = manageDialog(element);
+    expect(element.hasAttribute('tabindex')).toBe(false);
+    dialog.open();
+    await settle();
+    expect(document.activeElement).toBe(element.querySelector('button'));
+    dialog.destroy();
+    expect(element.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('cancels disabled link clicks before item handlers run', () => {
+    document.body.innerHTML =
+      '<button id="trigger">Open</button><div id="m"><a role="menuitem" aria-disabled="true" href="#destination"><span>Disabled</span></a></div>';
+    const list = document.getElementById('m')!;
+    const acted = vi.fn();
+    const link = list.querySelector('a')!;
+    link.addEventListener('click', acted);
+    const menu = manageMenu(list);
+    menu.open();
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    link.querySelector('span')!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(acted).not.toHaveBeenCalled();
+    expect(menu.isOpen()).toBe(true);
+  });
+
+  it('uses only vertical arrows in a menu without an explicit orientation', () => {
+    document.body.innerHTML =
+      '<button id="trigger">Open</button><div id="m"><button role="menuitem">A</button><button role="menuitem">B</button></div>';
+    const list = document.getElementById('m')!;
+    const menu = manageMenu(list);
+    const [a, b] = list.querySelectorAll('button');
+    menu.open();
+    for (const name of ['ArrowLeft', 'ArrowRight']) {
+      expect(key(a, name).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(a);
+    }
+    key(a, 'ArrowDown');
+    expect(document.activeElement).toBe(b);
+    key(b, 'ArrowUp');
+    expect(document.activeElement).toBe(a);
+  });
+
+  it.each(['hidden', 'inert', 'style="display:none"', 'style="visibility:hidden"'])(
+    'skips unavailable menu items on open: %s',
+    (attribute) => {
+      document.body.innerHTML = `<button id="trigger">Open</button><div id="m"><button role="menuitem" ${attribute}>Hidden</button><button id="visible" role="menuitem">Visible</button></div>`;
+      const menu = manageMenu(document.getElementById('m')!);
+      menu.open();
+      expect(activeId()).toBe('visible');
+      expect(document.querySelectorAll('#m [tabindex="0"]')).toHaveLength(1);
+    },
+  );
+
+  it.each(['display:none', 'visibility:hidden'])(
+    'skips CSS-hidden roving items for initialization and movement: %s',
+    (style) => {
+      document.body.innerHTML = `<div id="g"><button style="${style}" aria-selected="true">Hidden</button><button id="a">A</button><span style="${style}"><button>Hidden child</button></span><button id="b">B</button><button style="${style}">Hidden end</button></div>`;
+      const group = document.getElementById('g')!;
+      cleanups.push(createRovingTabindex(group, 'button').destroy);
+      expect(Array.from(group.querySelectorAll('[tabindex="0"]'), (el) => el.id)).toEqual(['a']);
+      document.getElementById('a')!.focus();
+      for (const name of ['ArrowRight', 'End', 'ArrowLeft', 'Home']) {
+        key(document.activeElement!, name);
+        expect(activeId()).toBe(name === 'ArrowRight' || name === 'End' ? 'b' : 'a');
+      }
+    },
+  );
+
+  it('recognizes checked native radios from an iframe and leaves their arrows alone', () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML =
+      '<div><input type="radio" name="choice"><input type="radio" name="choice" checked></div>';
+    const group = doc.querySelector('div')!;
+    const radios = group.querySelectorAll('input');
+    cleanups.push(createRovingTabindex(group, 'input').destroy);
+    expect(radios[1].tabIndex).toBe(0);
+    radios[1].focus();
+    expect(key(radios[1], 'ArrowDown').defaultPrevented).toBe(false);
+    expect(doc.activeElement).toBe(radios[1]);
+  });
+
+  it('handles iframe menu items and leaves native button activation to the browser', () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML =
+      '<button id="trigger">Open</button><div><button role="menuitem">Native</button><span tabindex="-1" role="menuitem">Custom</span></div>';
+    const list = doc.querySelector('div')!;
+    const menu = manageMenu(list, doc.querySelector('button')!);
+    menu.open();
+    expect(key(list.querySelector('button')!, 'Enter').defaultPrevented).toBe(false);
+    key(list.querySelector('span')!, 'Enter');
+    expect(menu.isOpen()).toBe(false);
+  });
+});

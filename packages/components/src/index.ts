@@ -5,6 +5,7 @@
  */
 
 import { createFocusTrap, type FocusTrap as FocusTrapInstance } from 'focus-trap';
+import { isVisible } from './visibility';
 
 // ============================================================
 // Focus Trap
@@ -108,6 +109,7 @@ export class FocusTrap {
 export function createRovingTabindex(
   container: HTMLElement,
   selector: string,
+  options: { orientation?: 'horizontal' | 'vertical' | 'both' } = {},
 ): { destroy: () => void } {
   const originalTabindex = new Map<HTMLElement, string | null>();
 
@@ -117,13 +119,13 @@ export function createRovingTabindex(
 
   function canFocus(item: HTMLElement): boolean {
     // A hidden or inert item cannot take focus, so it must not hold the tab stop.
-    return !item.matches(':disabled') && !item.closest('[hidden], [inert]');
+    return !item.matches(':disabled') && isVisible(item);
   }
 
   function setTabStop(stop: HTMLElement | undefined): void {
     for (const item of getItems()) {
       if (!originalTabindex.has(item)) originalTabindex.set(item, item.getAttribute('tabindex'));
-      item.setAttribute('tabindex', item === stop ? '0' : '-1');
+      item.setAttribute('tabindex', item === stop && canFocus(item) ? '0' : '-1');
     }
   }
 
@@ -136,33 +138,34 @@ export function createRovingTabindex(
     return (
       item.getAttribute('aria-selected') === 'true' ||
       item.getAttribute('aria-checked') === 'true' ||
-      (item instanceof HTMLInputElement && item.type === 'radio' && item.checked)
+      (item.matches('input[type="radio"]') && (item as HTMLInputElement).checked)
     );
   }
 
   function axis(): 'horizontal' | 'vertical' | 'both' {
     const stated = container.getAttribute('aria-orientation');
     if (stated === 'horizontal' || stated === 'vertical') return stated;
-    return container.getAttribute('role') === 'tablist' ? 'horizontal' : 'both';
+    return (
+      options.orientation ?? (container.getAttribute('role') === 'tablist' ? 'horizontal' : 'both')
+    );
   }
 
   function onKeyDown(e: KeyboardEvent): void {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    const current = document.activeElement as HTMLElement;
+    const current = container.ownerDocument.activeElement as HTMLElement;
     if (!getItems().includes(current)) return;
     // The browser already moves between radio buttons of one name with the
     // arrow keys and checks the one it lands on. Taking the key over would
     // move focus and leave the old one checked.
-    if (
-      current instanceof HTMLInputElement &&
-      current.type === 'radio' &&
-      e.key.startsWith('Arrow')
-    )
-      return;
-    const items = getItems().filter((item) => item === current || canFocus(item));
-    const index = items.indexOf(current);
+    if (current.matches('input[type="radio"]') && e.key.startsWith('Arrow')) return;
+    const allItems = getItems();
+    const items = allItems.filter(canFocus);
+    const index = allItems.indexOf(current);
     const along = axis();
-    const forward = getComputedStyle(container).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    const forward =
+      container.ownerDocument.defaultView?.getComputedStyle(container).direction === 'rtl'
+        ? 'ArrowLeft'
+        : 'ArrowRight';
     const backward = forward === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
 
     let target: HTMLElement | undefined;
@@ -171,12 +174,14 @@ export function createRovingTabindex(
       (key === forward && along !== 'vertical') ||
       (key === 'ArrowDown' && along !== 'horizontal')
     ) {
-      target = items[(index + 1) % items.length];
+      target = items.find((item) => allItems.indexOf(item) > index) ?? items[0];
     } else if (
       (key === backward && along !== 'vertical') ||
       (key === 'ArrowUp' && along !== 'horizontal')
     ) {
-      target = items[(index - 1 + items.length) % items.length];
+      target =
+        [...items].reverse().find((item) => allItems.indexOf(item) < index) ??
+        items[items.length - 1];
     } else if (key === 'Home') {
       target = items.find(canFocus);
     } else if (key === 'End') {
@@ -190,7 +195,7 @@ export function createRovingTabindex(
   // Keeps the tab stop on whichever item has focus, however it got there.
   function onFocusIn(e: FocusEvent): void {
     const target = e.target as HTMLElement;
-    if (getItems().includes(target)) setTabStop(target);
+    if (getItems().includes(target) && canFocus(target)) setTabStop(target);
   }
 
   // Init: one item is tabbable, the rest are not
@@ -219,6 +224,23 @@ export function createRovingTabindex(
 /** Escape presses a menu or dialog has already acted on, so one press closes one thing. */
 const handledEscapes = new WeakSet<Event>();
 
+const originalInert = new Map<Element, string | null>();
+
+function restoreInert(element: Element): void {
+  if (!originalInert.has(element)) return;
+  const value = originalInert.get(element)!;
+  if (value === null) element.removeAttribute('inert');
+  else element.setAttribute('inert', value);
+  originalInert.delete(element);
+}
+
+function setInert(element: Element, inert: boolean): void {
+  if (element.hasAttribute('inert') === inert) return;
+  if (!originalInert.has(element)) originalInert.set(element, element.getAttribute('inert'));
+  if (inert) element.setAttribute('inert', '');
+  else element.removeAttribute('inert');
+}
+
 let _liveRegion: HTMLElement | null = null;
 let _pendingMessages: string[] = [];
 let _pendingPoliteness: 'polite' | 'assertive' = 'polite';
@@ -246,6 +268,7 @@ function ensureLiveRegion(container?: HTMLElement): HTMLElement {
   // A page that replaces its body takes the old region with it.
   if (_liveRegion?.isConnected && _liveRegion.parentElement !== host) {
     host.appendChild(_liveRegion);
+    restoreInert(_liveRegion);
   }
   if (!_liveRegion || !_liveRegion.isConnected) {
     _liveRegion = document.createElement('div');
@@ -404,15 +427,16 @@ export interface DialogOptions {
 export class AccessibleDialog {
   /** Open dialogs, oldest first. Only the last one answers Escape. */
   private static openDialogs: AccessibleDialog[] = [];
-  /** Escape presses a dialog has already acted on, so one press closes one dialog. */
+  /** Closed ancestors remain rendered until their open descendants close. */
+  private static pendingHidden = new Set<HTMLElement>();
 
   private element: HTMLElement;
-  private trap: FocusTrap;
+  private trap: FocusTrapInstance;
   private opts: Required<DialogOptions>;
   private closeButton: Element | null = null;
   private addedTabindex = false;
-  /** Elements this dialog made inert while open, to put back on close. */
-  private madeInert: Element[] = [];
+  private needsInert = true;
+  private returnFocus: HTMLElement | null = null;
   private onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || !this.isOpen()) return;
     if (handledEscapes.has(event)) return;
@@ -438,11 +462,27 @@ export class AccessibleDialog {
       onClose: options.onClose ?? (() => undefined),
     };
     // The dialog itself is the fallback when it has no controls to focus.
-    if (!this.element.hasAttribute('tabindex')) {
+    if (!this.native() && !this.element.hasAttribute('tabindex')) {
       this.element.setAttribute('tabindex', '-1');
       this.addedTabindex = true;
     }
-    this.trap = new FocusTrap(element, { escapeDeactivates: false, fallbackFocus: element });
+    this.trap = createFocusTrap(element, {
+      document: element.ownerDocument,
+      escapeDeactivates: false,
+      setReturnFocus: () => this.returnFocus ?? false,
+      fallbackFocus: () => {
+        if (this.native()) {
+          const controls = element.querySelectorAll<HTMLElement>(
+            'button, input:not([type="hidden"]), select, textarea, a[href], [tabindex], [contenteditable="true"]',
+          );
+          const first = Array.from(controls).find(
+            (control) => !control.matches(':disabled') && isVisible(control),
+          );
+          if (first) return first;
+        }
+        return element;
+      },
+    });
     this.element.setAttribute('aria-modal', 'true');
     if (!this.element.getAttribute('role')) {
       this.element.setAttribute('role', 'dialog');
@@ -455,7 +495,7 @@ export class AccessibleDialog {
 
   private bindEvents(): void {
     if (this.opts.closeOnEscape) {
-      document.addEventListener('keydown', this.onDocumentKeyDown);
+      this.element.ownerDocument.addEventListener('keydown', this.onDocumentKeyDown);
     }
     this.closeButton = this.element.querySelector(this.opts.closeSelector);
     if (this.closeButton) {
@@ -478,91 +518,97 @@ export class AccessibleDialog {
     AccessibleDialog.openDialogs = AccessibleDialog.openDialogs.filter((item) => item !== this);
   }
 
-  /**
-   * `aria-modal` hides the page from screen readers but does not stop a
-   * pointer or a switch from reaching it. A `<dialog>` opened with
-   * `showModal()` gets that from the browser; any other element needs the
-   * rest of the page made inert, which is every sibling of the dialog and of
-   * each of its ancestors.
-   */
-  private setBackgroundInert(): void {
-    for (let node: Element | null = this.element; node && node !== document.body;) {
-      const parent: Element | null = node.parentElement;
-      for (const sibling of Array.from(parent?.children ?? [])) {
-        if (sibling === node || sibling.hasAttribute('inert')) continue;
-        if (['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE'].includes(sibling.tagName)) continue;
-        sibling.setAttribute('inert', '');
-        this.madeInert.push(sibling);
+  /** Recompute the topmost dialog's background from the original inert attributes. */
+  private static updateBackground(): void {
+    for (const element of originalInert.keys()) restoreInert(element);
+    for (const element of AccessibleDialog.pendingHidden) {
+      if (AccessibleDialog.openDialogs.some((dialog) => element.contains(dialog.element))) continue;
+      element.hidden = true;
+      element.setAttribute('aria-hidden', 'true');
+      AccessibleDialog.pendingHidden.delete(element);
+    }
+    const topmost = new Map<Document, AccessibleDialog>();
+    for (const dialog of AccessibleDialog.openDialogs)
+      topmost.set(dialog.element.ownerDocument, dialog);
+    for (const [document, dialog] of topmost) {
+      for (let node: Element | null = dialog.element; node; node = node.parentElement) {
+        setInert(node, false);
+        if (!dialog.needsInert || node === document.body || node === document.documentElement)
+          continue;
+        for (const sibling of Array.from(node.parentElement?.children ?? [])) {
+          if (sibling === node || ['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE'].includes(sibling.tagName))
+            continue;
+          setInert(sibling, true);
+        }
       }
-      node = parent;
     }
   }
 
-  private restoreBackground(): void {
-    for (const element of this.madeInert) element.removeAttribute('inert');
-    this.madeInert = [];
-  }
-
-  /** Returns true if the dialog is currently visible. */
+  /** Returns true if the dialog is currently open. */
   isOpen(): boolean {
-    return !this.element.hidden && this.element.getAttribute('aria-hidden') !== 'true';
+    return AccessibleDialog.openDialogs.includes(this);
   }
 
   /** Open the dialog and trap focus inside it. */
   open(): void {
+    if (!this.isOpen())
+      this.returnFocus = this.element.ownerDocument.activeElement as HTMLElement | null;
+    AccessibleDialog.pendingHidden.delete(this.element);
     this.element.hidden = false;
+    this.element.setAttribute('aria-modal', 'true');
     this.element.removeAttribute('aria-hidden');
     // A <dialog> without the open attribute is not rendered.
     const native = this.native();
     if (native && !native.hasAttribute('open')) {
       try {
         native.showModal();
+        this.needsInert = false;
       } catch {
         native.setAttribute('open', '');
+        this.needsInert = true;
       }
     }
-    if (!native && this.madeInert.length === 0) this.setBackgroundInert();
     this.untrack();
     AccessibleDialog.openDialogs.push(this);
+    AccessibleDialog.updateBackground();
     this.trap.activate();
     this.opts.onOpen();
   }
 
   /** Close the dialog and return focus to the trigger. */
   close(): void {
-    this.element.hidden = true;
-    this.element.setAttribute('aria-hidden', 'true');
+    if (!this.isOpen()) return;
+    const wasTopmost = AccessibleDialog.topmostElement() === this.element;
     this.untrack();
+    this.element.setAttribute('aria-modal', 'false');
+    // A containing element cannot be hidden while a nested dialog is still open.
+    if (AccessibleDialog.openDialogs.some((dialog) => this.element.contains(dialog.element))) {
+      AccessibleDialog.pendingHidden.add(this.element);
+    } else {
+      this.element.hidden = true;
+      this.element.setAttribute('aria-hidden', 'true');
+    }
+    for (const dialog of AccessibleDialog.openDialogs) {
+      if (this.element.contains(dialog.returnFocus)) dialog.returnFocus = this.returnFocus;
+    }
     const native = this.native();
     if (native?.hasAttribute('open')) {
       if (typeof native.close === 'function') native.close();
       else native.removeAttribute('open');
     }
-    // Before focus goes back: the trigger is in the part that was inert.
-    this.restoreBackground();
-    this.trap.deactivate();
+    // Restore the background before returning focus or resuming an earlier trap.
+    AccessibleDialog.updateBackground();
+    this.trap.deactivate({ returnFocus: wasTopmost });
     this.opts.onClose();
   }
 
-  /**
-   * Remove all event listeners added by this instance and deactivate the focus
-   * trap. Call this when the dialog element is discarded to avoid leaking the
-   * document-level keydown listener.
-   */
+  /** Close the dialog and remove its event listeners and added tabindex. */
   destroy(): void {
-    document.removeEventListener('keydown', this.onDocumentKeyDown);
+    if (this.isOpen()) this.close();
+    this.element.ownerDocument.removeEventListener('keydown', this.onDocumentKeyDown);
     this.closeButton?.removeEventListener('click', this.onCloseClick);
     this.element.removeEventListener('cancel', this.onNativeCancel);
     this.element.removeEventListener('close', this.onNativeClose);
-    this.untrack();
-    // A <dialog> left open would keep the page behind it blocked for good.
-    const native = this.native();
-    if (native?.hasAttribute('open')) {
-      if (typeof native.close === 'function') native.close();
-      else native.removeAttribute('open');
-    }
-    this.restoreBackground();
-    this.trap.deactivate();
     if (this.addedTabindex) this.element.removeAttribute('tabindex');
   }
 }
@@ -605,7 +651,7 @@ export class AccessibleMenu {
       this.close();
     } else if (event.key === 'Tab') {
       // With focus back on the trigger, the browser tabs onward from there.
-      const active = document.activeElement;
+      const active = this.menu.ownerDocument.activeElement;
       this.hide(active === this.trigger || this.menu.contains(active));
     }
   };
@@ -617,17 +663,22 @@ export class AccessibleMenu {
     }
   };
   private itemFor(target: EventTarget | null): HTMLElement | null {
-    if (!(target instanceof Element)) return null;
-    const item = target.closest<HTMLElement>(this.itemSelector);
+    if (!target || (target as Node).nodeType !== 1) return null;
+    const item = (target as Element).closest<HTMLElement>(this.itemSelector);
     return item && this.menu.contains(item) ? item : null;
   }
+  private onDisabledClick = (event: MouseEvent): void => {
+    const item = this.itemFor(event.target);
+    if (item?.getAttribute('aria-disabled') === 'true') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
   private onMenuClick = (event: MouseEvent): void => {
     const item = this.itemFor(event.target);
     if (!item || !this.isOpen()) return;
     const popup = item.getAttribute('aria-haspopup');
-    if (item.getAttribute('aria-disabled') === 'true' || (popup !== null && popup !== 'false')) {
-      return;
-    }
+    if (popup !== null && popup !== 'false') return;
     this.close();
   };
   private onMenuKeyDown = (event: KeyboardEvent): void => {
@@ -647,9 +698,9 @@ export class AccessibleMenu {
     }
     // Buttons, and links on Enter, already turn the key into a click.
     const browserClicks =
-      item instanceof HTMLButtonElement ||
-      item instanceof HTMLInputElement ||
-      (item instanceof HTMLAnchorElement && item.hasAttribute('href') && event.key === 'Enter');
+      item.tagName === 'BUTTON' ||
+      item.tagName === 'INPUT' ||
+      (item.tagName === 'A' && item.hasAttribute('href') && event.key === 'Enter');
     if (browserClicks) return;
     event.preventDefault();
     item.click();
@@ -665,13 +716,14 @@ export class AccessibleMenu {
     this.menu.setAttribute('role', 'menu');
     this.menu.hidden = true;
 
-    this.roving = createRovingTabindex(menu, itemSelector);
+    this.roving = createRovingTabindex(menu, itemSelector, { orientation: 'vertical' });
 
     this.trigger.addEventListener('click', this.onTriggerClick);
+    this.menu.addEventListener('click', this.onDisabledClick, true);
     this.menu.addEventListener('click', this.onMenuClick);
     this.menu.addEventListener('keydown', this.onMenuKeyDown);
-    document.addEventListener('keydown', this.onDocumentKeyDown);
-    document.addEventListener('click', this.onDocumentClick);
+    this.menu.ownerDocument.addEventListener('keydown', this.onDocumentKeyDown);
+    this.menu.ownerDocument.addEventListener('click', this.onDocumentClick);
   }
 
   /** Returns true if the menu is currently visible. */
@@ -690,7 +742,7 @@ export class AccessibleMenu {
     this.menu.hidden = false;
     this.trigger.setAttribute('aria-expanded', 'true');
     const items = Array.from(this.menu.querySelectorAll<HTMLElement>(this.itemSelector));
-    items.find((item) => !item.matches(':disabled'))?.focus();
+    items.find((item) => !item.matches(':disabled') && isVisible(item))?.focus();
   }
 
   /** Close the menu and return focus to the trigger. */
@@ -708,10 +760,11 @@ export class AccessibleMenu {
   destroy(): void {
     this.roving?.destroy();
     this.trigger.removeEventListener('click', this.onTriggerClick);
+    this.menu.removeEventListener('click', this.onDisabledClick, true);
     this.menu.removeEventListener('click', this.onMenuClick);
     this.menu.removeEventListener('keydown', this.onMenuKeyDown);
-    document.removeEventListener('keydown', this.onDocumentKeyDown);
-    document.removeEventListener('click', this.onDocumentClick);
+    this.menu.ownerDocument.removeEventListener('keydown', this.onDocumentKeyDown);
+    this.menu.ownerDocument.removeEventListener('click', this.onDocumentClick);
   }
 }
 export * from './widgets';

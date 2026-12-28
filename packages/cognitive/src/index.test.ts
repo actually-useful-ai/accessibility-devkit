@@ -474,3 +474,116 @@ describe('undo controller', () => {
     expect(history.redo()).toBe('d');
   });
 });
+
+describe('field memory and iframe regressions', () => {
+  it.each([false, true])(
+    'keeps password exclusions across controllers, replaced: %s',
+    (replace) => {
+      const store = memoryStore();
+      document.body.innerHTML = '<form><input type="password" name="secret" value="secret"></form>';
+      const form = document.querySelector('form')!;
+      const first = createFieldMemory(form, { storageKey: 'form', storage: store });
+      form.querySelector('input')!.type = 'text';
+      first.stop();
+      if (replace) form.innerHTML = '<input name="secret" value="secret">';
+      const second = createFieldMemory(form, { storageKey: 'form', storage: store });
+      try {
+        second.save();
+        expect(JSON.parse(store.getItem('form')!)).toEqual({});
+        const other = document.createElement('form');
+        other.innerHTML = '<input name="secret" value="ordinary">';
+        const independent = createFieldMemory(other, { storageKey: 'other', storage: store });
+        independent.save();
+        independent.stop();
+        expect(JSON.parse(store.getItem('other')!)).toEqual({ secret: 'ordinary' });
+      } finally {
+        second.stop();
+      }
+    },
+  );
+
+  it('absorbs pending password mutations before stopping a controller', () => {
+    const store = memoryStore();
+    document.body.innerHTML = '<form><input name="entry" value="secret"></form>';
+    const form = document.querySelector('form')!;
+    const first = createFieldMemory(form, { storageKey: 'form', storage: store });
+    const input = form.querySelector('input')!;
+    input.type = 'password';
+    input.type = 'text';
+    first.stop();
+    const second = createFieldMemory(form, { storageKey: 'form', storage: store });
+    try {
+      second.save();
+      expect(JSON.parse(store.getItem('form')!)).toEqual({});
+    } finally {
+      second.stop();
+    }
+  });
+
+  it('saves and restores native choice fields in an iframe', () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    const markup =
+      '<form><input type="checkbox" name="check" value="yes"><input type="radio" name="radio" value="a"><input type="radio" name="radio" value="b"><select name="select" multiple><option value="x">X</option><option value="y">Y</option></select></form>';
+    doc.body.innerHTML = markup;
+    const store = memoryStore();
+    store.setItem('frame', JSON.stringify({ check: ['yes'], radio: 'b', select: ['x', 'y'] }));
+    const form = doc.querySelector('form')!;
+    const memory = createFieldMemory(form, { storageKey: 'frame', storage: store });
+    try {
+      expect(form.querySelector<HTMLInputElement>('[name="check"]')!.checked).toBe(true);
+      expect(form.querySelector<HTMLInputElement>('[value="b"]')!.checked).toBe(true);
+      expect(
+        Array.from(form.querySelector('select')!.selectedOptions, (option) => option.value),
+      ).toEqual(['x', 'y']);
+      memory.save();
+      expect(JSON.parse(store.getItem('frame')!)).toEqual({
+        check: ['yes'],
+        radio: 'b',
+        select: ['x', 'y'],
+      });
+    } finally {
+      memory.stop();
+    }
+  });
+
+  it('tracks password nodes added from an iframe before replacement', async () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML = '<form></form>';
+    const form = doc.querySelector('form')!;
+    const store = memoryStore();
+    const memory = createFieldMemory(form, { storageKey: 'frame', storage: store });
+    try {
+      form.innerHTML = '<div><input type="password" name="secret" value="secret"></div>';
+      await Promise.resolve();
+      form.innerHTML = '<input name="secret" value="secret">';
+      memory.save();
+      expect(JSON.parse(store.getItem('frame')!)).toEqual({});
+    } finally {
+      memory.stop();
+    }
+  });
+
+  it('allows paste into an iframe descendant before its blocking handler runs', () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML = '<div contenteditable="true"><span>Text</span></div>';
+    const field = doc.querySelector('div')!;
+    const child = doc.querySelector('span')!;
+    const blocked = vi.fn((event: Event) => event.preventDefault());
+    child.addEventListener('paste', blocked);
+    const stop = allowPaste(field, doc);
+    try {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      child.dispatchEvent(event);
+      expect(blocked).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    } finally {
+      stop();
+    }
+  });
+});
