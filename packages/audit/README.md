@@ -25,7 +25,13 @@ const scoped = await runAudit(document, {
 });
 ```
 
-`incomplete` is not a pass. Review it manually in the browser and continue with keyboard, screen-reader, zoom, reflow, forced-color, and human testing.
+```js
+const wider = await runAudit(document, { level: 'AA', bestPractices: true });
+```
+
+`bestPractices` adds axe's best-practice rules, such as landmark regions, one main landmark, and heading order. They are sound habits, not WCAG success criteria, so report them separately from conformance findings.
+
+`incomplete` is not a pass. Text and markdown reports name the checks that need review. Review it manually in the browser and continue with keyboard, screen-reader, zoom, reflow, forced-color, and human testing.
 
 ## ESLint
 

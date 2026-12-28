@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="i-klingon">
+  <head>
+    <title>&#32;&nbsp;</title>
+  </head>
+  <body>
+    <div data-x="<script>">😀<img src="real.png" /></div>
+    <script></script>
+    <div data-x="<style>"><button></button></div>
+    <style></style>
+    <textarea aria-label="HTML example"><img src="x"><button></button></textarea>
+    <textarea><img src="example"></textarea>
+    <div hidden>
+      <button></button>
+      <input />
+      <img src="hidden.png" />
+      <span id="hidden-name">Save</span>
+      <span id="description">Details</span>
+      <input id="hidden-control" />
+    </div>
+    <label for="hidden-control">Hidden control</label>
+    <span id="hidden-control"></span>
+    <span id="description"></span>
+    <p aria-describedby="description">Instructions</p>
+    <button aria-labelledby="hidden-name"></button>
+    <button><span aria-hidden="true">Save</span></button>
+    <a href="/go"><span aria-hidden="true">Go</span></a>
+    <h1><span aria-hidden="true">Title</span></h1>
+    <div aria-hidden="true">
+      <button>Save</button>
+      <a href="/hidden">Hidden link</a>
+      <div aria-hidden="false"><input aria-label="Name" /></div>
+    </div>
+    <span id="empty"></span>
+    <button aria-labelledby="empty"></button>
+    <span id="cycle-a" aria-labelledby="cycle-b"></span>
+    <span id="cycle-b" aria-labelledby="cycle-a"></span>
+    <button aria-labelledby="cycle-a"></button>
+    <span id="alternative"><img src="name.png" alt="Save" /></span>
+    <button aria-labelledby="alternative"></button>
+    <span id="aria-name" aria-label="Save"></span>
+    <button aria-labelledby="aria-name"></button>
+    <label for="b">Save</label>
+    <button id="b"></button>
+    <label>Save<button></button></label>
+    <map name="places"><area href="/go" alt="" /><area href="/home" alt="Home" /></map>
+    <img src="decoration.png" alt="" />
+    <label for="a&#98;">Name</label>
+    <input id="ab" />
+    <button>&#32;</button>
+    <button>&nbsp;</button>
+    <button>&#x20;</button>
+    😀<button aria-label="&#32;"></button>
+    <span id="a&amp;b">Name</span>
+    <button aria-labelledby="a&#38;b"></button>
+  </body>
+</html>

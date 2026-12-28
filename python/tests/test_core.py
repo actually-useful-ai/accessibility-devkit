@@ -48,10 +48,34 @@ class CoreTests(unittest.TestCase):
             find_nearest_passing_color("#777777", "#777777", "AAA")
         self.assertEqual(find_nearest_passing_color("#777777", "#777777", "AA"), "#050505")
 
+    def test_exception_does_not_override_a_passing_alternative(self):
+        self.assertEqual(assess_time_limit({"essential": True})["status"], "manual")
+        result = assess_time_limit({"essential": True, "canDisable": True})
+        self.assertEqual((result["status"], result["satisfiedBy"]), ("passes", "disabled"))
+
     def test_time_limit_longer_than_twenty_hours_is_exempt(self):
         twenty_hours = 20 * 60 * 60 * 1000
         self.assertEqual(assess_time_limit({"limitMs": twenty_hours + 1})["satisfiedBy"], "over-20-hours")
         self.assertEqual(assess_time_limit({"limitMs": twenty_hours})["status"], "fails")
+
+
+class SentenceTests(unittest.TestCase):
+    def test_counts_a_sentence_that_ends_inside_a_quote(self):
+        self.assertEqual(analyze_readable_text('He said "stop." Then he left.')["sentences"], 2)
+        self.assertEqual(analyze_readable_text("It works (mostly.) Try it.")["sentences"], 2)
+        self.assertEqual(analyze_readable_text("Dr. Smith paid 3.14 dollars. Then he left.")["sentences"], 2)
+        self.assertEqual(analyze_readable_text("Use e.g. short words. Keep it clear.")["sentences"], 2)
+
+
+class TimeLimitInputTests(unittest.TestCase):
+    def test_refuses_flags_that_are_not_true_or_false(self):
+        with self.assertRaises(TypeError):
+            assess_time_limit({"canDisable": "false"})
+        with self.assertRaises(TypeError):
+            assess_time_limit(None)
+        with self.assertRaises(ValueError):
+            assess_time_limit({"limitMs": True, "canDisable": True})
+        self.assertEqual(assess_time_limit({"limitMs": None, "canDisable": True})["status"], "passes")
 
 
 if __name__ == "__main__":

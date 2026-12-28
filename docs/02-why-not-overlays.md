@@ -6,7 +6,7 @@ Accessibility overlay widgets are third-party tools that inject a toolbar or wid
 
 Overlays attempt to fix accessibility issues at the presentation layer, after the page has already been rendered. This approach has several fundamental limitations.
 
-**They cannot fix structural issues.** If a page lacks proper heading hierarchy, semantic HTML, or meaningful link text, an overlay cannot retroactively add these. Screen readers rely on the underlying DOM structure, not visual presentation, to convey meaning to users.
+**They cannot reliably fix structural issues.** A script can inject headings, labels, or ARIA into a page, but it has to guess what the author meant: which text is a heading, what an unlabeled icon does, what an image shows. When the guess is wrong, a screen reader announces the wrong structure with full confidence. The people who know the intent are the ones who write the source.
 
 **They can interfere with assistive technology.** Users who rely on screen readers, switch devices, or voice control software have already configured their own tools to work the way they need. An overlay that modifies the page's behavior can conflict with these settings, making the experience worse, not better.
 
@@ -29,4 +29,6 @@ This approach ensures that accessibility is built into the foundation of the app
 
 ## Further Reading
 
-The [2025 Web Almanac Accessibility Chapter](https://almanac.httparchive.org/en/2025/accessibility) provides an excellent, data-driven overview of the current state of web accessibility, including a discussion of the overlay debate.
+- The [Overlay Fact Sheet](https://overlayfactsheet.com/en/) collects statements from accessibility practitioners and disabled people about overlays.
+- The [Web Almanac accessibility chapter](https://almanac.httparchive.org/en/2025/accessibility) measures the state of web accessibility across millions of sites, including overlay use.
+- [The WebAIM Million](https://webaim.org/projects/million/) tracks detectable failures on the top million home pages each year.

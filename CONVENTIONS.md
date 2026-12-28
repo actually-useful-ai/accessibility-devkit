@@ -28,7 +28,7 @@ accessibility-devkit/
 ├── README.md              # High-level project overview
 ├── LICENSE                  # MIT License
 ├── package.json             # Root package.json for the workspace
-├── .eslintrc.cjs            # Base ESLint config
+├── eslint.config.mjs        # ESLint flat config
 ├── .prettierrc.json         # Prettier config
 ├── tsconfig.base.json       # Base TypeScript config
 ├── packages/                # Directory for all individual NPM packages
@@ -52,7 +52,7 @@ accessibility-devkit/
 
 - **Languages:** npm packages use TypeScript; the Python package supports Python 3.11+ without runtime dependencies.
 - **Style:** [Prettier](https://prettier.io/) formats source and test files from the root `.prettierrc.json`.
-- **Linting:** [ESLint](https://eslint.org/) runs from `.eslintrc.cjs`.
+- **Linting:** [ESLint](https://eslint.org/) runs from `eslint.config.mjs` with the recommended ESLint and typescript-eslint rules.
 - **Build:** `tsup` produces CommonJS, ECMAScript module, declarations, and source maps. Hatchling builds the Python wheel and source distribution.
 - **Tests:** Vitest runs package tests; jsdom supplies browser APIs where needed. `unittest` covers Python, and contract tests validate both runtimes against the same schema and fixtures.
 

@@ -5,9 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyTextSpacingTest,
   applyTypographyPreference,
+  findHorizontalOverflow,
   findNearestPassingColor,
   getContrastRatio,
   meetsContrastThreshold,
+  prefersForcedColors,
   simulateColorVisionDeficiency,
   type ColorVisionDeficiency,
 } from './index';
@@ -58,6 +60,27 @@ describe('accessible color adjustment', () => {
 });
 
 describe('color-vision simulation', () => {
+  it.each<[ColorVisionDeficiency, string, string, string]>([
+    ['protanopia', '#737300', '#8f8f45', '#040409'],
+    ['deuteranopia', '#9c9c00', '#acac37', '#040409'],
+    ['tritanopia', '#ff0000', '#ff6060', '#000606'],
+    ['achromatopsia', '#7f7f7f', '#969696', '#040404'],
+  ])('applies %s in linear light without intermediate rounding', (type, red, tomato, dark) => {
+    expect(simulateColorVisionDeficiency('#ff0000', type)).toBe(red);
+    expect(simulateColorVisionDeficiency('#ff6347', type)).toBe(tomato);
+    expect(simulateColorVisionDeficiency('#010509', type)).toBe(dark);
+  });
+
+  it.each<ColorVisionDeficiency>(['protanopia', 'deuteranopia', 'tritanopia', 'achromatopsia'])(
+    'preserves every neutral shade, including black and white, for %s',
+    (type) => {
+      for (let channel = 0; channel <= 255; channel += 1) {
+        const grey = `#${channel.toString(16).padStart(2, '0').repeat(3)}`;
+        expect(simulateColorVisionDeficiency(grey, type)).toBe(grey);
+      }
+    },
+  );
+
   it('returns a simulated hex color for every supported deficiency type', () => {
     const types: ColorVisionDeficiency[] = [
       'protanopia',
@@ -74,6 +97,38 @@ describe('color-vision simulation', () => {
 });
 
 describe('readable typography', () => {
+  it('restores typography values and their inline priorities', () => {
+    const el = document.createElement('p');
+    const previous = {
+      'font-family': 'serif',
+      'font-size': '18px',
+      'line-height': '1.2',
+      'letter-spacing': '0.1em',
+      'word-spacing': '0.2em',
+    };
+    for (const [property, value] of Object.entries(previous)) {
+      el.style.setProperty(property, value, 'important');
+    }
+    el.style.setProperty('color', 'red', 'important');
+
+    const restore = applyTypographyPreference(el, {
+      fontFamily: 'sans-serif',
+      fontSize: '20px',
+      lineHeight: '1.6',
+      letterSpacing: '0.15em',
+      wordSpacing: '0.3em',
+    });
+    expect(el.style.lineHeight).toBe('1.6');
+    restore();
+
+    for (const [property, value] of Object.entries(previous)) {
+      expect(el.style.getPropertyValue(property)).toBe(value);
+      expect(el.style.getPropertyPriority(property)).toBe('important');
+    }
+    expect(el.style.getPropertyValue('color')).toBe('red');
+    expect(el.style.getPropertyPriority('color')).toBe('important');
+  });
+
   it('applies a dyslexia-friendly font and restores the prior inline styles', () => {
     const el = document.createElement('p');
     el.style.lineHeight = '1';
@@ -125,5 +180,62 @@ describe('readable typography', () => {
     expect(paragraph.getAttribute('style')).toBe(before);
     expect(span.hasAttribute('style')).toBe(false);
     expect(el.hasAttribute('style')).toBe(false);
+  });
+});
+
+describe('forced colors', () => {
+  it('reports the forced-colors media query', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(forced-colors: active)',
+    }));
+    expect(prefersForcedColors()).toBe(true);
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    expect(prefersForcedColors()).toBe(false);
+  });
+});
+
+describe('horizontal overflow', () => {
+  const place = (element: Element, left: number, right: number): void => {
+    element.getBoundingClientRect = () =>
+      ({ left, right, width: right - left, top: 0, bottom: 10, height: 10 }) as DOMRect;
+  };
+
+  it('returns the outermost element that is wider than the viewport', () => {
+    document.body.innerHTML =
+      '<main id="main"><p id="fits">Text</p><div id="wide"><img id="inner"></div></main>';
+    place(document.getElementById('main')!, 0, 320);
+    place(document.getElementById('fits')!, 0, 300);
+    place(document.getElementById('wide')!, 0, 500);
+    place(document.getElementById('inner')!, 0, 500);
+
+    const found = findHorizontalOverflow(document, { viewportWidth: 320 });
+    expect(found.map(({ element, overflowPx }) => [element.id, overflowPx])).toEqual([
+      ['wide', 180],
+    ]);
+  });
+
+  it('leaves out content inside an element that scrolls sideways', () => {
+    document.body.innerHTML =
+      '<div id="scroller" style="overflow-x: auto"><table id="table"></table></div>';
+    place(document.getElementById('scroller')!, 0, 320);
+    place(document.getElementById('table')!, 0, 900);
+    expect(findHorizontalOverflow(document, { viewportWidth: 320 })).toEqual([]);
+  });
+
+  it('ignores overflow within the tolerance', () => {
+    document.body.innerHTML = '<p id="edge">Text</p>';
+    place(document.getElementById('edge')!, 0, 320.5);
+    expect(findHorizontalOverflow(document, { viewportWidth: 320 })).toEqual([]);
+  });
+});
+
+describe('text spacing on a single paragraph', () => {
+  it('sets paragraph spacing on the element itself when it is a paragraph', () => {
+    document.body.innerHTML = '<p id="only">Text</p>';
+    const paragraph = document.getElementById('only')!;
+    const restore = applyTextSpacingTest(paragraph);
+    expect(paragraph.getAttribute('style')).toContain('margin-block-end');
+    restore();
+    expect(paragraph.getAttribute('style')).toBeNull();
   });
 });

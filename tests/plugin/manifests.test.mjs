@@ -23,7 +23,7 @@ test('keeps public plugin manifests aligned with the package release', async () 
   const marketplacePlugin = marketplace.plugins[0];
   const manifests = [claude, codex, cursor, marketplacePlugin];
 
-  assert.equal(corePackage.version, '1.1.2');
+  assert.match(corePackage.version, /^\d+\.\d+\.\d+$/);
   for (const manifest of manifests) {
     assert.equal(manifest.name, 'accessibility');
     assert.equal(manifest.version, corePackage.version);
@@ -36,7 +36,7 @@ test('keeps public plugin manifests aligned with the package release', async () 
   }
   assert.equal(marketplacePlugin.source, './');
   assert.equal(cursorMarketplace.name, 'accessibility-devkit');
-  assert.equal(cursorMarketplace.metadata.version, '1.1.2');
+  assert.equal(cursorMarketplace.metadata.version, corePackage.version);
   assert.equal(cursorMarketplace.plugins[0].name, 'accessibility');
   assert.equal(cursorMarketplace.plugins[0].source, '.');
 });

@@ -4,6 +4,8 @@
   "useGitignore": true,
   "words": [
     "a11y",
+    "a11ysupport",
+    "DCMP",
     "ARIA",
     "axe",
     "bjornlu",
@@ -47,6 +49,8 @@
     "unminified",
     "WCAG",
     "Ollama",
-    "huggingface"
+    "huggingface",
+    "greyscale",
+    "focusability"
   ]
 }

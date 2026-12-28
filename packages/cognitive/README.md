@@ -46,6 +46,10 @@ assessTimeLimit({ warningDurationMs: 20_000, extensionCount: 10 });
 
 Remembers what a person entered and restores it, so information already provided in a process is not requested again. Checkboxes, radio buttons and selects are restored along with text. Secrets are never persisted: password fields (also after a "show password" control switches them to text), fields whose `autocomplete` marks a password, one-time code or payment card detail, and hidden and file inputs. Add `data-field-memory="off"` to any other field, or to an element around several, to keep it out of storage too.
 
+A password field stays excluded if the page later renames it or swaps it for a text input under the same name. Each save checks the live fields and their `autocomplete` values. Mark any other sensitive field with `data-field-memory="off"`.
+
+Call `memory.stop()` when the form is no longer needed. If setup throws, for example when storage cannot be read, the helper removes its observer and listeners before the error reaches the caller.
+
 ```ts
 import { createFieldMemory } from '@accessibility-devkit/cognitive';
 
@@ -57,7 +61,7 @@ checkoutForm.addEventListener('submit', () => memory.clear());
 
 ### allowPaste
 
-Re-enables pasting into a field that wrongly blocks it, so password managers and manual copy keep working.
+Re-enables pasting into a field that wrongly blocks it, so password managers and manual copy keep working. It overrides blockers on the field itself. A handler that cancels paste earlier, in the capture phase on an ancestor or the document, has already run and has to be removed at its source; paste into the field to confirm.
 
 ```ts
 import { allowPaste } from '@accessibility-devkit/cognitive';
@@ -89,6 +93,10 @@ history.push(nextState);
 const previous = history.undo();
 const restored = history.redo();
 ```
+
+## Further reading
+
+W3C's [Making Content Usable for People with Cognitive and Learning Disabilities](https://www.w3.org/TR/coga-usable/) covers design patterns well beyond the WCAG criteria these helpers address.
 
 ## License
 

@@ -26,6 +26,40 @@ describe('syllable counting', () => {
 });
 
 describe('readability scores', () => {
+  it.each([
+    'He said "stop." Then he left.',
+    'He said “stop!” Then he left.',
+    'He said ‘stop?’ Then he left.',
+    'He said (stop.) Then he left.',
+    'He said [stop.] Then he left.',
+    'He said {stop.} Then he left.',
+    'He said ("stop!") Then he left.',
+  ])('counts sentences ending inside quotes or brackets: %s', (text) => {
+    expect(readabilityScores(text)).toEqual(readabilityScores('He said stop. Then he left.'));
+    expect(readabilityScores(text).sentences).toBe(2);
+    expect(findLongSentences(text, 3)).toEqual([]);
+    expect(findLongSentences(text, 2)).toHaveLength(2);
+    expect(readingLevel(text)).toEqual(readingLevel('He said stop. Then he left.'));
+  });
+
+  it('keeps decimal numbers and internal abbreviation periods within a sentence', () => {
+    const text = 'He said "U.S. prices rose 3.14 percent." Then he left.';
+    expect(readabilityScores(text).sentences).toBe(2);
+    expect(findLongSentences(text, 3)).toHaveLength(1);
+    expect(findLongSentences(text, 3)[0]).toContain('3.14');
+    expect(findLongSentences(text, 3)[0]).toContain('U.S.');
+  });
+
+  it.each([
+    'Dr. Smith paid 3.14 dollars. Then he left.',
+    'Use e.g. short words. Keep it clear.',
+    'That is i.e. a hint. Try it now.',
+    'He said "3.14 is pi." Then he left.',
+  ])('preserves abbreviation and decimal boundaries: %s', (text) => {
+    expect(readabilityScores(text).sentences).toBe(2);
+    expect(findLongSentences(text, 0)).toHaveLength(2);
+  });
+
   it('scores a simple sentence as very easy, low grade', () => {
     const scores = readabilityScores('The cat sat on the mat.');
     expect(scores).toMatchObject({ language: 'en', method: 'english-heuristic' });
@@ -67,6 +101,49 @@ describe('plain-language flags', () => {
 });
 
 describe('abbreviation annotation', () => {
+  it('optionally writes each expansion visibly at its first occurrence', () => {
+    document.body.innerHTML = '<p>WCAG and ARIA. WCAG again.</p><p>ARIA again.</p>';
+    const count = annotateAbbreviations(
+      document.body,
+      {
+        ARIA: 'Accessible Rich Internet Applications',
+        WCAG: 'Web Content Accessibility Guidelines',
+      },
+      { expandFirstUse: true },
+    );
+
+    expect(count).toBe(2);
+    expect(document.body.textContent).toBe(
+      'WCAG (Web Content Accessibility Guidelines) and ARIA (Accessible Rich Internet Applications). WCAG again.ARIA again.',
+    );
+    expect(
+      Array.from(document.querySelectorAll('abbr'), (el) => [el.textContent, el.title]),
+    ).toEqual([
+      ['WCAG', 'Web Content Accessibility Guidelines'],
+      ['ARIA', 'Accessible Rich Internet Applications'],
+    ]);
+  });
+
+  it('keeps visible expansions as literal text and leaves existing abbreviations untouched', () => {
+    document.body.innerHTML = '<p><abbr title="existing">HTML</abbr> HTML and CSS.</p>';
+    const count = annotateAbbreviations(
+      document.body,
+      {
+        HTML: '<b>CSS & markup</b>',
+        CSS: 'Cascading Style Sheets',
+      },
+      { expandFirstUse: true },
+    );
+
+    expect(count).toBe(2);
+    expect(document.body.textContent).toBe(
+      'HTML HTML (<b>CSS & markup</b>) and CSS (Cascading Style Sheets).',
+    );
+    expect(document.querySelector('b')).toBeNull();
+    expect(document.querySelector('abbr')?.outerHTML).toBe('<abbr title="existing">HTML</abbr>');
+    expect(document.querySelectorAll('abbr')).toHaveLength(3);
+  });
+
   it('annotates several terms in the same text', () => {
     document.body.innerHTML = '<p>WCAG and ARIA and HTML.</p>';
     const count = annotateAbbreviations(document.body, {
@@ -96,13 +173,18 @@ describe('abbreviation annotation', () => {
     expect(second.previousSibling?.textContent).toMatch(/is not $/);
   });
 
-  it('leaves style, script and textarea content alone', () => {
-    document.body.innerHTML =
-      '<style>.CSS { color: red }</style><script>var CSS = 1;</script><textarea>CSS</textarea><p>CSS</p>';
-    expect(annotateAbbreviations(document.body, { CSS: 'Cascading Style Sheets' })).toBe(1);
-    expect(document.querySelector('abbr')?.parentElement?.tagName).toBe('P');
-    expect(document.querySelector('style')?.textContent).toBe('.CSS { color: red }');
-  });
+  it.each([false, true])(
+    'leaves style, script and textarea content alone (expand: %s)',
+    (expandFirstUse) => {
+      document.body.innerHTML =
+        '<style>.CSS { color: red }</style><script>var CSS = 1;</script><textarea>CSS</textarea><p>CSS</p>';
+      expect(
+        annotateAbbreviations(document.body, { CSS: 'Cascading Style Sheets' }, { expandFirstUse }),
+      ).toBe(1);
+      expect(document.querySelector('abbr')?.parentElement?.tagName).toBe('P');
+      expect(document.querySelector('style')?.textContent).toBe('.CSS { color: red }');
+    },
+  );
 
   it('wraps the first occurrence and leaves existing abbr elements alone', () => {
     document.body.innerHTML = '<p>WCAG covers this. WCAG again. <abbr>WCAG</abbr></p>';

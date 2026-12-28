@@ -94,10 +94,29 @@ export function findNearestPassingColor(
 }
 
 function splitEnglishSentences(text: string): string[] {
-  return text
-    .split(/[.!?]+(?:\s|$)/)
-    .map((sentence) => sentence.trim())
-    .filter(Boolean);
+  const sentences: string[] = [];
+  let start = 0;
+  // A closing quote or bracket after the full stop still ends the sentence.
+  for (const match of text.matchAll(/([.!?]+)(["'\u201d\u2019)\]}]*)(?:\s+|$)/g)) {
+    const before = text.slice(start, match.index);
+    const end = match.index + match[0].length;
+    // "Dr. Smith" and "e.g. this" hold a full stop and a space mid-sentence.
+    if (
+      match[1] === '.' &&
+      match[2] === '' &&
+      end < text.length &&
+      /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.){1,10}[A-Za-z])$/i.test(
+        // Only the last word matters; looking at the whole sentence each time would be quadratic.
+        before.slice(-32),
+      )
+    ) {
+      continue;
+    }
+    sentences.push(before.trim());
+    start = end;
+  }
+  sentences.push(text.slice(start).trim());
+  return sentences.filter(Boolean);
 }
 
 function splitEnglishWords(text: string): string[] {
@@ -205,9 +224,17 @@ export interface TimeLimitAssessment {
   reason: string;
 }
 
-function validateOptionalNonNegative(value: number | undefined, label: string): void {
-  if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+function validateOptionalNonNegative(value: unknown, label: string): void {
+  if (value === undefined || value === null) return;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     throw new RangeError(`${label} must be a finite, non-negative number.`);
+  }
+}
+
+/** A policy read from JSON can say "false" where it means false; that must not pass. */
+function validateOptionalBoolean(value: unknown, label: string): void {
+  if (value !== undefined && value !== null && typeof value !== 'boolean') {
+    throw new TypeError(`${label} must be true or false.`);
   }
 }
 
@@ -215,6 +242,12 @@ const TWENTY_HOURS_MS = 20 * 60 * 60 * 1000;
 
 /** Assess the deterministic alternatives in WCAG 2.2.1 Timing Adjustable. */
 export function assessTimeLimit(policy: TimeLimitPolicy): TimeLimitAssessment {
+  if (policy === null || typeof policy !== 'object' || Array.isArray(policy)) {
+    throw new TypeError('A time-limit policy must be an object.');
+  }
+  validateOptionalBoolean(policy.canDisable, 'canDisable');
+  validateOptionalBoolean(policy.essential, 'essential');
+  validateOptionalBoolean(policy.realTime, 'realTime');
   validateOptionalNonNegative(policy.limitMs, 'limitMs');
   validateOptionalNonNegative(policy.adjustmentMultiplier, 'adjustmentMultiplier');
   validateOptionalNonNegative(policy.warningDurationMs, 'warningDurationMs');
@@ -225,13 +258,6 @@ export function assessTimeLimit(policy: TimeLimitPolicy): TimeLimitAssessment {
       status: 'passes',
       satisfiedBy: 'over-20-hours',
       reason: 'The time limit is longer than 20 hours.',
-    };
-  }
-  if (policy.essential || policy.realTime) {
-    return {
-      status: 'manual',
-      satisfiedBy: null,
-      reason: 'Essential and real-time exceptions require contextual human review.',
     };
   }
   if (policy.canDisable) {
@@ -249,6 +275,14 @@ export function assessTimeLimit(policy: TimeLimitPolicy): TimeLimitAssessment {
       status: 'passes',
       satisfiedBy: 'extensions',
       reason: 'The warning provides at least 20 seconds and at least ten extensions.',
+    };
+  }
+  // An exception only matters when nothing above already satisfies the criterion.
+  if (policy.essential || policy.realTime) {
+    return {
+      status: 'manual',
+      satisfiedBy: null,
+      reason: 'Essential and real-time exceptions require contextual human review.',
     };
   }
   return {

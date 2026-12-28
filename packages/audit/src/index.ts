@@ -16,6 +16,11 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 export interface AuditOptions {
   /** WCAG conformance level to test against. Defaults to 'AA'. */
   level?: 'A' | 'AA' | 'AAA';
+  /**
+   * Also run axe's best-practice rules, such as landmark regions, a single
+   * main landmark, and heading order. They are not WCAG success criteria.
+   */
+  bestPractices?: boolean;
   /** Additional axe tag filters to apply alongside the level tags. */
   tags?: string[];
   /** CSS selectors or elements to include in the audit. */
@@ -112,12 +117,12 @@ export async function runAudit(
   context: axe.ElementContext,
   options: AuditOptions = {},
 ): Promise<AuditResult> {
-  const { level = 'AA', tags = [], include, exclude } = options;
+  const { level = 'AA', bestPractices = false, tags = [], include, exclude } = options;
 
   const runOptions: axe.RunOptions = {
     runOnly: {
       type: 'tag',
-      values: [...LEVEL_TAGS[level], ...tags],
+      values: [...LEVEL_TAGS[level], ...(bestPractices ? ['best-practice'] : []), ...tags],
     },
   };
 
@@ -167,6 +172,13 @@ export function formatReport(
       '',
     ];
 
+    if (result.incomplete.length > 0) {
+      lines.push(
+        `${result.incomplete.length} check(s) could not be decided automatically and need review: ${result.incomplete.map((check) => check.id).join(', ')}.`,
+        '',
+      );
+    }
+
     if (violations.length === 0) {
       lines.push('✅ No violations found.');
     } else {
@@ -191,6 +203,13 @@ export function formatReport(
     `  Critical: ${summary.critical}  Serious: ${summary.serious}  Moderate: ${summary.moderate}  Minor: ${summary.minor}`,
     '',
   ];
+
+  if (result.incomplete.length > 0) {
+    lines.push(
+      `Needs review (${result.incomplete.length}): ${result.incomplete.map((check) => check.id).join(', ')}`,
+      '',
+    );
+  }
 
   for (const v of violations) {
     lines.push(`[${(v.impact ?? 'unknown').toUpperCase()}] ${v.id}: ${v.description}`);

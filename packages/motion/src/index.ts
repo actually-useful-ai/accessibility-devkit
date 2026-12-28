@@ -155,6 +155,13 @@ export interface FlashMeter {
 export function createFlashMeter(options: FlashMeterOptions = {}): FlashMeter {
   const windowMs = options.windowMs ?? 1000;
   const maxFlashes = options.maxFlashes ?? MAX_SAFE_FLASHES_PER_SECOND;
+  // A zero or NaN setting would make every reading come back safe.
+  if (!Number.isFinite(windowMs) || windowMs <= 0) {
+    throw new RangeError('windowMs must be a finite number above zero.');
+  }
+  if (!Number.isFinite(maxFlashes) || maxFlashes < 0) {
+    throw new RangeError('maxFlashes must be a finite, non-negative number.');
+  }
   let timestamps: number[] = [];
 
   const prune = (now: number): void => {

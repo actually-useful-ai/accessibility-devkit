@@ -1,6 +1,6 @@
 {
   "name": "@accessibility-devkit/mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Stdio MCP tools for deterministic accessibility checks.",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
@@ -10,9 +10,14 @@
   },
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     }
   },
   "files": [
@@ -54,9 +59,9 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@accessibility-devkit/core": "1.1.2",
-    "@accessibility-devkit/cli": "1.1.2",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@accessibility-devkit/core": "1.2.0",
+    "@accessibility-devkit/cli": "1.2.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

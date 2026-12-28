@@ -31,11 +31,13 @@ report = scan_source('<html lang="en"><main></main></html>', target="inline.html
 ## CLI
 
 ```text
-accessibility-devkit scan <files...> [--profile cvi|switch|all] [--format text|json]
+accessibility-devkit scan <files...> [--fragment] [--profile cvi|switch|all] [--format text|json]
 accessibility-devkit contrast <foreground> <background> [--level AA|AAA] [--text-size normal|large]
 accessibility-devkit readability <file|->
 accessibility-devkit timing <policy.json>
 ```
+
+`--fragment` scans a component or partial and skips the rules about the whole document. `scan_source` takes the same choice as `fragment=True`. The rules are listed in the [Node CLI README](https://github.com/actually-useful-ai/accessibility-devkit/tree/master/packages/cli#rules); both runtimes report the same findings.
 
 Manual checks never fail CI. Static analysis does not replace browser, assistive-technology, or human verification; read each report's `manualChecks` before drawing a conclusion.
 

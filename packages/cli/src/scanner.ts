@@ -11,6 +11,8 @@ import {
 export interface ScanOptions {
   target: string;
   profile?: Profile;
+  /** The source is part of a page, so rules about the whole document are skipped. */
+  fragment?: boolean;
   runtime?: 'node' | 'python';
 }
 
@@ -18,21 +20,73 @@ interface TagToken {
   name: string;
   attributes: Record<string, string>;
   index: number;
-  /** Offset just past the tag's closing bracket. */
-  end: number;
   location: SourceLocation;
+  parent?: TagToken;
+  closeEnd: number;
+  hidden: boolean;
+  ariaHidden: boolean;
+  text: string;
+  allText: boolean;
+  alternatives: string;
+  allAlternatives: boolean;
+  labelText: boolean;
+  labelAlternatives: boolean;
+  firstControl?: TagToken;
+  hasHeader: boolean;
 }
 
-function lineAt(source: string, index: number): number {
-  return source.slice(0, index).split('\n').length;
+// Line starts for the source being scanned, computed once. Counting newlines
+// from the top for every tag made a large page take seconds. Characters outside
+// the Basic Multilingual Plane take two string positions here and one in
+// Python, so their positions are kept as well and columns count characters.
+let lineIndex: { source: string; starts: number[]; pairs: number[] } = {
+  source: '',
+  starts: [0],
+  pairs: [],
+};
+
+function indexLines(source: string): typeof lineIndex {
+  if (lineIndex.source !== source) {
+    const starts = [0];
+    for (let at = source.indexOf('\n'); at >= 0; at = source.indexOf('\n', at + 1)) {
+      starts.push(at + 1);
+    }
+    const pairs = Array.from(
+      source.matchAll(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g),
+      (match) => match.index,
+    );
+    lineIndex = { source, starts, pairs };
+  }
+  return lineIndex;
+}
+
+/** How many of the sorted values are below the limit. */
+function countBelow(values: number[], limit: number): number {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (values[middle] < limit) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** The first characters of a string, never splitting one that takes two positions. */
+function firstCharacters(text: string, count: number): string {
+  return Array.from(text.slice(0, count * 2))
+    .slice(0, count)
+    .join('');
 }
 
 function locationAt(source: string, index: number, excerpt: string): SourceLocation {
-  const lineStart = source.lastIndexOf('\n', index - 1) + 1;
+  const { starts, pairs } = indexLines(source);
+  const line = countBelow(starts, index + 1) - 1;
+  const start = starts[line];
   return {
-    line: lineAt(source, index),
-    column: index - lineStart + 1,
-    excerpt: excerpt.replace(/\s+/g, ' ').trim().slice(0, 160),
+    line: line + 1,
+    column: index - start + 1 - (countBelow(pairs, index) - countBelow(pairs, start)),
+    excerpt: firstCharacters(excerpt.replace(/\s+/g, ' ').trim(), 160),
   };
 }
 
@@ -40,67 +94,239 @@ function parseAttributes(raw: string): Record<string, string> {
   const attributes: Record<string, string> = {};
   const pattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
   for (const match of raw.matchAll(pattern)) {
-    attributes[match[1].toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? '';
+    attributes[match[1].toLowerCase()] = decodeReferences(match[2] ?? match[3] ?? match[4] ?? '');
   }
   return attributes;
 }
 
+/** Keep the same small character-reference vocabulary in both runtimes. */
+function decodeReferences(value: string): string {
+  const named: Record<string, string> = {
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: "'",
+    nbsp: '\u00a0',
+  };
+  return value.replace(
+    /&(#(?:[xX][0-9a-fA-F]+|[0-9]+)|amp|lt|gt|quot|apos|nbsp);/g,
+    (_, reference: string) => {
+      if (reference[0] !== '#') return named[reference];
+      const hex = reference[1].toLowerCase() === 'x';
+      const code = Number.parseInt(reference.slice(hex ? 2 : 1), hex ? 16 : 10);
+      return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+        ? String.fromCodePoint(code)
+        : '\ufffd';
+    },
+  );
+}
+
+// Only emptiness and a few short generic link names matter. Bounded summaries
+// prevent deeply nested elements from copying the same text over and over.
+function shortText(before: string, after: string): string {
+  return firstCharacters(`${before} ${after}`.replace(/\s+/g, ' ').trim(), 32);
+}
+
+const VOID_ELEMENTS = new Set(
+  'area base br col embed hr img input link meta param source track wbr frame'.split(' '),
+);
+const SEPARATE_ELEMENTS = new Set('a label button table h1 h2 h3 h4 h5 h6'.split(' '));
+const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title']);
+
+function isLabelable(tag: TagToken): boolean {
+  return (
+    LABELABLE.includes(tag.name) &&
+    !(tag.name === 'input' && tag.attributes.type?.toLowerCase() === 'hidden')
+  );
+}
+
 /**
- * Blank whole elements, and optionally comments, while keeping every offset
- * and line number. One pass: once a kind has no closing tag left it is not
- * searched for again, so unclosed openers cannot make this quadratic.
+ * Read each tag once, including its quoted values, before recognizing raw text.
+ * Stack positions are indexed by name; unmatched closing tags never search the
+ * whole stack. Text summaries are folded into the parent once when a tag ends.
  */
-function blankSpans(source: string, names: string[], comments: boolean): string {
-  const opener = new RegExp(`${comments ? '<!--|' : ''}<(${names.join('|')})\\b`, 'gi');
-  const closers = new Map<string, RegExp>();
-  const exhausted = new Set<string>();
-  let result = '';
-  let copied = 0;
-  for (let match = opener.exec(source); match; match = opener.exec(source)) {
-    const kind = match[1]?.toLowerCase() ?? '-->';
-    if (exhausted.has(kind)) continue;
-    let end = -1;
-    if (kind === '-->') {
-      const at = source.indexOf('-->', match.index + 4);
-      if (at >= 0) end = at + 3;
-    } else {
-      const closer = closers.get(kind) ?? new RegExp(`</${kind}\\s*>`, 'gi');
-      closers.set(kind, closer);
-      closer.lastIndex = opener.lastIndex;
-      const close = closer.exec(source);
-      if (close) end = close.index + close[0].length;
-    }
-    if (end < 0) {
-      exhausted.add(kind);
-      continue;
-    }
-    result +=
-      source.slice(copied, match.index) + source.slice(match.index, end).replace(/[^\n]/g, ' ');
-    copied = end;
-    opener.lastIndex = end;
-  }
-  return result + source.slice(copied);
-}
-
-/** Blank comments, scripts, and styles while keeping every offset and line number. */
-function maskNonMarkup(source: string): string {
-  return blankSpans(source, ['script', 'style'], true);
-}
-
 function tagsIn(source: string): TagToken[] {
   const tags: TagToken[] = [];
-  // Quoted attribute values may contain angle brackets.
-  const pattern = /<([a-zA-Z][\w:-]*)((?:\s(?:"[^"]*"|'[^']*'|[^"'<>])*)?)\/?>/g;
-  for (const match of source.matchAll(pattern)) {
-    tags.push({
-      name: match[1].toLowerCase(),
-      attributes: parseAttributes(match[2] ?? ''),
-      index: match.index,
-      end: match.index + match[0].length,
-      location: locationAt(source, match.index, match[0]),
-    });
+  const stack: TagToken[] = [];
+  const positions = new Map<string, number[]>();
+  const opener = /<([/]?)([a-zA-Z][a-zA-Z0-9_:-]*)/y;
+  const closers = new Map(
+    Array.from(RAW_TEXT, (name) => [name, new RegExp(`</${name}\\s*>`, 'gi')]),
+  );
+  const addText = (text: string): void => {
+    const tag = stack.at(-1);
+    if (!tag) return;
+    const decoded = decodeReferences(text).replace(/\s+/g, ' ').trim();
+    tag.text = shortText(tag.text, decoded);
+    tag.allText ||= Boolean(decoded);
+    tag.labelText ||= Boolean(decoded);
+  };
+  const finish = (end: number, closed: boolean): void => {
+    const tag = stack.pop()!;
+    positions.get(tag.name)!.pop();
+    tag.closeEnd = end;
+    const parent = tag.parent;
+    if (!parent || tag.name === 'script' || tag.name === 'style') return;
+    const ownAlternative = tag.attributes['aria-label']?.trim() || tag.attributes.alt?.trim() || '';
+    parent.allText ||= tag.allText;
+    parent.allAlternatives ||= Boolean(ownAlternative) || tag.allAlternatives;
+    const excluded =
+      Object.hasOwn(tag.attributes, 'hidden') ||
+      tag.attributes['aria-hidden']?.toLowerCase() === 'true';
+    if (!excluded) {
+      parent.text = shortText(parent.text, tag.text);
+      parent.alternatives = shortText(
+        parent.alternatives,
+        shortText(ownAlternative, tag.alternatives),
+      );
+      // Option text and a textarea's own value are not label text.
+      const value = closed && ['select', 'textarea'].includes(tag.name);
+      parent.labelText ||= !value && tag.labelText;
+      parent.labelAlternatives ||= Boolean(ownAlternative) || (!value && tag.labelAlternatives);
+    }
+    parent.firstControl ??= isLabelable(tag) ? tag : tag.firstControl;
+    parent.hasHeader ||= tag.name === 'th' || tag.hasHeader;
+  };
+  let cursor = 0;
+  while (cursor < source.length) {
+    const start = source.indexOf('<', cursor);
+    if (start < 0) {
+      addText(source.slice(cursor));
+      break;
+    }
+    addText(source.slice(cursor, start));
+    if (source.startsWith('<!--', start)) {
+      const close = source.indexOf('-->', start + 4);
+      cursor = close < 0 ? source.length : close + 3;
+      continue;
+    }
+    opener.lastIndex = start;
+    const match = opener.exec(source);
+    if (!match) {
+      addText('<');
+      cursor = start + 1;
+      continue;
+    }
+    let end = opener.lastIndex;
+    let quote = '';
+    while (end < source.length) {
+      const character = source[end];
+      if (quote) {
+        if (character === quote) quote = '';
+      } else if (character === '"' || character === "'") quote = character;
+      else if (character === '>' || character === '<') break;
+      end += 1;
+    }
+    if (source[end] !== '>') {
+      addText(source.slice(start, end));
+      cursor = end;
+      continue;
+    }
+    cursor = end + 1;
+    const name = match[2].toLowerCase();
+    if (match[1]) {
+      const position = positions.get(name)?.at(-1);
+      if (position !== undefined) {
+        while (stack.length > position) finish(cursor, stack.length === position + 1);
+      }
+      continue;
+    }
+    if (SEPARATE_ELEMENTS.has(name)) {
+      const position = positions.get(name)?.at(-1);
+      if (position !== undefined) {
+        while (stack.length > position) finish(start, false);
+      }
+    }
+    const attributes = parseAttributes(source.slice(opener.lastIndex, end).replace(/\/$/, ''));
+    const parent = stack.at(-1);
+    const tag: TagToken = {
+      name,
+      attributes,
+      index: start,
+      location: locationAt(source, start, source.slice(start, cursor)),
+      parent,
+      closeEnd: cursor,
+      hidden: Boolean(parent?.hidden || Object.hasOwn(attributes, 'hidden')),
+      ariaHidden: Boolean(
+        parent?.ariaHidden || attributes['aria-hidden']?.toLowerCase() === 'true',
+      ),
+      text: '',
+      allText: false,
+      alternatives: '',
+      allAlternatives: false,
+      labelText: false,
+      labelAlternatives: false,
+      hasHeader: false,
+    };
+    const raw = RAW_TEXT.has(name);
+    if (name !== 'script' && name !== 'style') tags.push(tag);
+    const namedPositions = positions.get(name) ?? [];
+    positions.set(name, namedPositions);
+    namedPositions.push(stack.length);
+    stack.push(tag);
+    if (raw) {
+      const closer = closers.get(name)!;
+      closer.lastIndex = cursor;
+      const close = closer.exec(source);
+      const contentEnd = close?.index ?? source.length;
+      if (name === 'title' || name === 'textarea') addText(source.slice(cursor, contentEnd));
+      cursor = close ? close.index + close[0].length : source.length;
+      finish(cursor, Boolean(close));
+    } else if (VOID_ELEMENTS.has(name)) {
+      finish(cursor, true);
+    }
   }
+  while (stack.length) finish(source.length, false);
   return tags;
+}
+
+/**
+ * Propagate nonempty names backwards through references. Every edge is visited
+ * once, including cycles and shared targets; empty cycles never acquire a name.
+ * Hidden reference targets retain their text and alternatives.
+ */
+function referenceNames(tags: TagToken[], ids: Map<string, TagToken>): Set<TagToken> {
+  const named = new Set<TagToken>();
+  const dependents = new Map<TagToken, TagToken[]>();
+  const queue: TagToken[] = [];
+  const depend = (target: TagToken, tag: TagToken): void => {
+    const list = dependents.get(target) ?? [];
+    list.push(tag);
+    dependents.set(target, list);
+  };
+  for (const tag of tags) {
+    const attrs = tag.attributes;
+    if (
+      attrs['aria-label']?.trim() ||
+      attrs.alt?.trim() ||
+      attrs.title?.trim() ||
+      (tag.hidden || tag.ariaHidden
+        ? tag.allText || tag.allAlternatives
+        : tag.text || tag.alternatives)
+    ) {
+      named.add(tag);
+      queue.push(tag);
+    }
+    for (const id of attrs['aria-labelledby']?.split(/\s+/) ?? []) {
+      const target = ids.get(id);
+      if (target) depend(target, tag);
+    }
+    if (
+      tag.parent &&
+      (tag.parent.hidden || tag.parent.ariaHidden || (!tag.hidden && !tag.ariaHidden))
+    ) {
+      depend(tag, tag.parent);
+    }
+  }
+  for (let at = 0; at < queue.length; at += 1) {
+    for (const tag of dependents.get(queue[at]) ?? []) {
+      if (named.has(tag)) continue;
+      named.add(tag);
+      queue.push(tag);
+    }
+  }
+  return named;
 }
 
 function item(
@@ -116,68 +342,23 @@ function item(
     | 'verification'
   > & { wcag?: string[]; location?: SourceLocation | null },
 ): ReportItem {
-  return { wcag: [], location: null, ...values };
+  // Keep field order identical so serialized reports can be compared directly.
+  return {
+    ruleId: values.ruleId,
+    classification: values.classification,
+    certainty: values.certainty,
+    severity: values.severity,
+    evidence: values.evidence,
+    message: values.message,
+    wcag: values.wcag ?? [],
+    location: values.location ?? null,
+    remediation: values.remediation,
+    verification: values.verification,
+  };
 }
 
-function strippedText(fragment: string): string {
-  return fragment
-    .replace(/<\/?[a-zA-Z](?:"[^"]*"|'[^']*'|[^"'<>])*>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-interface ElementRange {
-  tag: TagToken;
-  /** Offset where the element's content stops, at its closing tag. */
-  contentEnd: number;
-  /** Offset just past the closing tag. */
-  end: number;
-}
-
-/**
- * Each element of one name, from its opening tag to the next closing tag of
- * that name or the next opening tag of that name, whichever comes first.
- * Ranges never overlap, so the work stays linear in the size of the source
- * however many openers are left unclosed.
- */
-function elementsNamed(source: string, tags: TagToken[], name: string): ElementRange[] {
-  const closing = new RegExp(`</${name}\\s*>`, 'gi');
-  const openers = tags.filter((tag) => tag.name === name);
-  const elements: ElementRange[] = [];
-  let close = closing.exec(source);
-  openers.forEach((tag, position) => {
-    while (close && close.index < tag.end) close = closing.exec(source);
-    if (!close) return;
-    const next = openers[position + 1];
-    if (next && next.index < close.index) {
-      elements.push({ tag, contentEnd: next.index, end: next.index });
-    } else {
-      elements.push({ tag, contentEnd: close.index, end: close.index + close[0].length });
-    }
-  });
-  return elements;
-}
-
-/** The tags that start between two offsets. Tags are in source order. */
-function tagsBetween(tags: TagToken[], start: number, end: number): TagToken[] {
-  let low = 0;
-  let high = tags.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (tags[middle].index < start) low = middle + 1;
-    else high = middle;
-  }
-  let stop = low;
-  while (stop < tags.length && tags[stop].index < end) stop += 1;
-  return tags.slice(low, stop);
-}
-
-/** The text alternatives of images and labelled elements between two offsets. */
-function alternativesIn(tags: TagToken[], start: number, end: number): string {
-  return tagsBetween(tags, start, end)
-    .map((tag) => tag.attributes['aria-label']?.trim() || tag.attributes.alt?.trim() || '')
-    .join(' ')
-    .trim();
+function elementsNamed(tags: TagToken[], name: string): TagToken[] {
+  return tags.filter((tag) => tag.name === name);
 }
 
 const ID_REFERENCE_ATTRIBUTES = [
@@ -193,6 +374,41 @@ const ID_REFERENCE_ATTRIBUTES = [
 ];
 
 const LABELABLE = ['input', 'select', 'textarea', 'button', 'meter', 'output', 'progress'];
+
+// Roles an author may use: WAI-ARIA 1.2, plus the roles added in the 1.3
+// draft. Abstract roles are left out because authors must not use them.
+// Digital publishing (doc-*) and graphics (graphics-*) roles are matched by prefix.
+const ARIA_ROLES = new Set(
+  `alert alertdialog application article banner blockquote button caption cell checkbox code
+  columnheader combobox comment complementary contentinfo definition deletion dialog directory
+  document emphasis feed figure form generic grid gridcell group heading image img insertion link
+  list listbox listitem log main mark marquee math menu menubar menuitem menuitemcheckbox
+  menuitemradio meter navigation none note option paragraph presentation progressbar radio
+  radiogroup region row rowgroup rowheader scrollbar search searchbox sectionfooter sectionheader
+  separator slider spinbutton status strong subscript suggestion superscript switch tab table
+  tablist tabpanel term textbox time timer toolbar tooltip tree treegrid treeitem`.split(/\s+/),
+);
+
+/** A value a template engine fills in later cannot be judged from source. */
+const isTemplated = (value: string): boolean => /[{}<>$%]/.test(value);
+
+const GRANDFATHERED_LANGUAGES = new Set(
+  `art-lojban cel-gaulish en-gb-oed i-ami i-bnn i-default
+  i-enochian i-hak i-klingon i-lux i-mingo i-navajo i-pwn i-tao i-tay i-tsu no-bok no-nyn
+  sgn-be-fr sgn-be-nl sgn-ch-de zh-guoyu zh-hakka zh-min zh-min-nan zh-xiang`.split(/\s+/),
+);
+
+function validLanguage(value: string): boolean {
+  if (GRANDFATHERED_LANGUAGES.has(value.toLowerCase())) return true;
+  if (!/^[a-z]{2,3}(-[a-z0-9]{1,8})*$/i.test(value)) return false;
+  const parts = value.toLowerCase().split('-');
+  for (let at = 1; at < parts.length; at += 1) {
+    if (parts[at].length !== 1) continue;
+    if (parts[at] === 'x') return at + 1 < parts.length;
+    if (!parts[at + 1] || parts[at + 1].length < 2) return false;
+  }
+  return true;
+}
 
 function manualBaseline(): ReportItem[] {
   return [
@@ -328,13 +544,31 @@ function switchChecks(): ReportItem[] {
 
 /** Scan HTML source without claiming browser, assistive-technology, or human verification. */
 export function scanSource(html: string, options: ScanOptions): AccessibilityReport {
-  const source = maskNonMarkup(html);
+  const source = html;
   const tags = tagsIn(source);
   const findings: ReportItem[] = [];
   const manualChecks = manualBaseline();
 
   const root = tags.find((tag) => tag.name === 'html');
-  if (!root?.attributes.lang?.trim()) {
+  const lang = root?.attributes.lang?.trim() ?? '';
+  if (options.fragment) {
+    // A fragment has no document element to carry a language or title.
+  } else if (lang && !isTemplated(lang) && !validLanguage(lang)) {
+    findings.push(
+      item({
+        ruleId: 'document-language-invalid',
+        classification: 'normative',
+        certainty: 'detected',
+        severity: 'error',
+        evidence: 'source',
+        message: `The document language ${JSON.stringify(lang)} is not a well-formed language tag.`,
+        wcag: ['3.1.1'],
+        location: root?.location ?? { line: 1, column: 1 },
+        remediation: 'Use a BCP 47 language tag such as en, en-GB, or zh-Hant.',
+        verification: 'Confirm a screen reader switches to the intended voice for the page.',
+      }),
+    );
+  } else if (!lang) {
     findings.push(
       item({
         ruleId: 'document-language',
@@ -352,19 +586,31 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
     );
   }
 
-  const allIds = new Set(tags.map((tag) => tag.attributes.id).filter(Boolean));
+  if (!options.fragment) {
+    const title = elementsNamed(tags, 'title')[0];
+    if (!title || !title.text) {
+      findings.push(
+        item({
+          ruleId: 'document-title',
+          classification: 'normative',
+          certainty: 'detected',
+          severity: 'error',
+          evidence: 'source',
+          message: 'The document has no title.',
+          wcag: ['2.4.2'],
+          location: title?.location ?? root?.location ?? { line: 1, column: 1 },
+          remediation: 'Add a title element that names the page and, where useful, the site.',
+          verification: 'Confirm the title identifies the page in a tab list and a history list.',
+        }),
+      );
+    }
+  }
+
   const referencedIds = new Set(
     tags.flatMap((tag) =>
       ID_REFERENCE_ATTRIBUTES.flatMap((name) => tag.attributes[name]?.split(/\s+/) ?? []),
     ),
   );
-  /** A name from aria-label, an aria-labelledby that points at something, or title. */
-  const namedByAttribute = (attributes: Record<string, string>): boolean =>
-    Boolean(
-      attributes['aria-label']?.trim() ||
-      attributes['aria-labelledby']?.split(/\s+/).some((id) => allIds.has(id)) ||
-      attributes.title?.trim(),
-    );
 
   const ids = new Map<string, TagToken>();
   for (const tag of tags) {
@@ -393,7 +639,17 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
     }
   }
 
-  for (const tag of tags) {
+  const names = referenceNames(tags, ids);
+  const labelledBy = (attributes: Record<string, string>): boolean =>
+    attributes['aria-labelledby']?.split(/\s+/).some((id) => {
+      const target = ids.get(id);
+      return target !== undefined && names.has(target);
+    }) ?? false;
+  const namedByAttribute = (attributes: Record<string, string>): boolean =>
+    Boolean(attributes['aria-label']?.trim() || labelledBy(attributes) || attributes.title?.trim());
+  const exposedTags = tags.filter((tag) => !tag.hidden);
+
+  for (const tag of exposedTags) {
     const { name, attributes } = tag;
     const kind =
       name === 'img'
@@ -404,11 +660,10 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
             ? 'image map area'
             : null;
     if (!kind) continue;
-    if (!Object.hasOwn(attributes, 'alt')) {
+    if (!Object.hasOwn(attributes, 'alt') || (name !== 'img' && !attributes.alt.trim())) {
       if (namedByAttribute(attributes)) continue;
       const hidden =
-        ['none', 'presentation'].includes(attributes.role?.toLowerCase()) ||
-        attributes['aria-hidden']?.toLowerCase() === 'true';
+        ['none', 'presentation'].includes(attributes.role?.toLowerCase()) || tag.ariaHidden;
       if (name === 'img' && hidden) continue;
       findings.push(
         item({
@@ -449,29 +704,22 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
     }
   }
 
-  const isLabelable = (tag: TagToken): boolean =>
-    LABELABLE.includes(tag.name) &&
-    !(tag.name === 'input' && tag.attributes.type?.toLowerCase() === 'hidden');
   const labelFors = new Set<string>();
   const wrappedControls = new Set<number>();
-  for (const label of elementsNamed(source, tags, 'label')) {
-    // Option text and a textarea's own value are not label text.
-    const content = blankSpans(
-      source.slice(label.tag.end, label.contentEnd),
-      ['select', 'textarea'],
-      false,
-    );
-    // An empty label gives the control no name.
-    if (!strippedText(content) && !alternativesIn(tags, label.tag.end, label.contentEnd)) continue;
-    if (label.tag.attributes.for) {
-      labelFors.add(label.tag.attributes.for);
-    } else {
+  for (const label of elementsNamed(tags, 'label')) {
+    if (!label.labelText && !label.labelAlternatives) continue;
+    if (label.attributes.for) {
+      labelFors.add(label.attributes.for);
+    } else if (label.firstControl) {
       // Without a for attribute, a label names the first control inside it.
-      const first = tagsBetween(tags, label.tag.end, label.contentEnd).find(isLabelable);
-      if (first) wrappedControls.add(first.index);
+      wrappedControls.add(label.firstControl.index);
     }
   }
-  for (const tag of tags.filter((candidate) =>
+  const namedByLabel = (tag: TagToken): boolean =>
+    Boolean(
+      (tag.attributes.id && labelFors.has(tag.attributes.id)) || wrappedControls.has(tag.index),
+    );
+  for (const tag of exposedTags.filter((candidate) =>
     ['input', 'select', 'textarea'].includes(candidate.name),
   )) {
     const type = (tag.attributes.type || 'text').toLowerCase();
@@ -500,7 +748,7 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
     }
   }
 
-  for (const tag of tags) {
+  for (const tag of exposedTags) {
     const tabindex = tag.attributes.tabindex;
     if (tabindex !== undefined && Number.parseInt(tabindex, 10) > 0) {
       findings.push(
@@ -522,7 +770,7 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
   }
 
   let previousHeading = 0;
-  for (const tag of tags.filter((candidate) => /^h[1-6]$/.test(candidate.name))) {
+  for (const tag of exposedTags.filter((candidate) => /^h[1-6]$/.test(candidate.name))) {
     const level = Number(tag.name[1]);
     if (previousHeading && level > previousHeading + 1) {
       findings.push(
@@ -545,13 +793,15 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
     previousHeading = level;
   }
 
-  for (const link of elementsNamed(source, tags, 'a')) {
-    const { attributes } = link.tag;
-    if (attributes['aria-labelledby']?.split(/\s+/).some((id) => allIds.has(id))) continue;
+  for (const link of elementsNamed(exposedTags, 'a')) {
+    const { attributes } = link;
+    // Without href an anchor is a placeholder or a named target, not a link.
+    if (!Object.hasOwn(attributes, 'href')) continue;
+    if (labelledBy(attributes)) continue;
     const name =
       attributes['aria-label']?.trim() ||
-      strippedText(source.slice(link.tag.end, link.contentEnd)) ||
-      alternativesIn(tags, link.tag.end, link.contentEnd) ||
+      link.text ||
+      link.alternatives ||
       attributes.title?.trim() ||
       '';
     if (!name || /^(click here|read more|learn more|more)$/i.test(name)) {
@@ -566,8 +816,8 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
           wcag: ['2.4.4'],
           location: locationAt(
             source,
-            link.tag.index,
-            source.slice(link.tag.index, link.tag.index + 120),
+            link.index,
+            firstCharacters(source.slice(link.index, link.index + 240), 120),
           ),
           remediation: 'Write link text that identifies the destination or action in context.',
           verification: 'Review the computed accessible name and a links-only list.',
@@ -576,10 +826,174 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
     }
   }
 
-  for (const table of elementsNamed(source, tags, 'table')) {
-    const inside = tagsBetween(tags, table.tag.end, table.contentEnd).some(
-      (tag) => tag.name === 'th',
-    );
+  for (const button of elementsNamed(exposedTags, 'button')) {
+    const { attributes } = button;
+    const name =
+      namedByAttribute(attributes) || namedByLabel(button) || button.text || button.alternatives;
+    if (!name) {
+      findings.push(
+        item({
+          ruleId: 'button-name',
+          classification: 'normative',
+          certainty: 'potential',
+          severity: 'error',
+          evidence: 'source',
+          message: 'A button has no source-visible text or accessible name.',
+          wcag: ['4.1.2'],
+          location: button.location,
+          remediation: 'Give the button visible text, or an aria-label when it shows only an icon.',
+          verification: 'Review the computed accessible name and activate the button by voice.',
+        }),
+      );
+    }
+  }
+
+  for (const tag of exposedTags) {
+    const { name, attributes } = tag;
+
+    if (
+      name === 'input' &&
+      attributes.type?.toLowerCase() === 'button' &&
+      !attributes.value?.trim() &&
+      !namedByAttribute(attributes) &&
+      !namedByLabel(tag)
+    ) {
+      findings.push(
+        item({
+          ruleId: 'button-name',
+          classification: 'normative',
+          certainty: 'potential',
+          severity: 'error',
+          evidence: 'source',
+          message: 'A button has no source-visible text or accessible name.',
+          wcag: ['4.1.2'],
+          location: tag.location,
+          remediation: 'Give the input a value, or an aria-label when it shows only an icon.',
+          verification: 'Review the computed accessible name and activate the button by voice.',
+        }),
+      );
+    }
+
+    if (
+      (name === 'iframe' || name === 'frame') &&
+      !namedByAttribute(attributes) &&
+      attributes['aria-hidden'] !== 'true' &&
+      !Object.hasOwn(attributes, 'hidden')
+    ) {
+      findings.push(
+        item({
+          ruleId: 'frame-title',
+          classification: 'normative',
+          certainty: 'detected',
+          severity: 'error',
+          evidence: 'source',
+          message: 'A frame has no title or other accessible name.',
+          wcag: ['4.1.2'],
+          location: tag.location,
+          remediation: 'Add a title attribute that says what the frame contains.',
+          verification: 'List the frames with a screen reader and confirm each can be told apart.',
+        }),
+      );
+    }
+
+    if (name === 'meta' && attributes.name?.toLowerCase() === 'viewport') {
+      const content = attributes.content ?? '';
+      const scalable = /user-scalable\s*=\s*([^,;\s]+)/i.exec(content)?.[1]?.toLowerCase();
+      const maximum = Number(/maximum-scale\s*=\s*([\d.]+)/i.exec(content)?.[1] ?? Number.NaN);
+      if (scalable === 'no' || scalable === '0' || maximum < 2) {
+        findings.push(
+          item({
+            ruleId: 'meta-viewport',
+            classification: 'normative',
+            certainty: 'detected',
+            severity: 'error',
+            evidence: 'source',
+            message: 'The viewport setting stops or limits pinch zoom.',
+            wcag: ['1.4.4'],
+            location: tag.location,
+            remediation: 'Remove user-scalable=no and any maximum-scale below 2.',
+            verification: 'Zoom the page to 200% on a phone and confirm nothing is lost.',
+          }),
+        );
+      }
+    }
+
+    const role = attributes.role?.trim() ?? '';
+    if (
+      role &&
+      !isTemplated(role) &&
+      !role
+        .toLowerCase()
+        .split(/\s+/)
+        .some((token) => ARIA_ROLES.has(token) || /^(doc|graphics)-[a-z]+$/.test(token))
+    ) {
+      findings.push(
+        item({
+          ruleId: 'aria-role-invalid',
+          classification: 'normative',
+          certainty: 'detected',
+          severity: 'error',
+          evidence: 'source',
+          message: `The role ${JSON.stringify(role)} is not a role an author can use.`,
+          wcag: ['4.1.2'],
+          location: tag.location,
+          remediation: 'Use a native element, or a role defined in WAI-ARIA.',
+          verification: 'Inspect the accessibility tree and confirm the exposed role.',
+        }),
+      );
+    }
+
+    const tabindex = Number.parseInt(attributes.tabindex ?? '', 10);
+    const focusable =
+      tabindex >= 0 ||
+      (Number.isNaN(tabindex) &&
+        !Object.hasOwn(attributes, 'disabled') &&
+        (['button', 'select', 'textarea'].includes(name) ||
+          (name === 'input' && attributes.type?.toLowerCase() !== 'hidden') ||
+          (name === 'a' && Object.hasOwn(attributes, 'href'))));
+    if (focusable && tag.ariaHidden) {
+      findings.push(
+        item({
+          ruleId: 'aria-hidden-focus',
+          classification: 'normative',
+          certainty: 'potential',
+          severity: 'error',
+          evidence: 'source',
+          message: 'A focusable control is hidden from assistive technology with aria-hidden.',
+          wcag: ['4.1.2'],
+          location: tag.location,
+          remediation:
+            'Remove aria-hidden, or take the control out of the focus order while it is hidden.',
+          verification: 'Tab through the page with a screen reader and confirm nothing is silent.',
+        }),
+      );
+    }
+  }
+
+  for (const level of [1, 2, 3, 4, 5, 6]) {
+    for (const heading of elementsNamed(exposedTags, `h${level}`)) {
+      const name = namedByAttribute(heading.attributes) || heading.text || heading.alternatives;
+      if (!name) {
+        findings.push(
+          item({
+            ruleId: 'empty-heading',
+            classification: 'advisory',
+            certainty: 'potential',
+            severity: 'warning',
+            evidence: 'source',
+            message: 'A heading has no source-visible text.',
+            wcag: ['1.3.1', '2.4.6'],
+            location: heading.location,
+            remediation: 'Give the heading text, or remove the heading element.',
+            verification: 'Review the heading list in a screen reader.',
+          }),
+        );
+      }
+    }
+  }
+
+  for (const table of elementsNamed(exposedTags, 'table')) {
+    const inside = table.hasHeader;
     if (!inside) {
       manualChecks.push(
         item({
@@ -593,8 +1007,8 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
           wcag: ['1.3.1'],
           location: locationAt(
             source,
-            table.tag.index,
-            source.slice(table.tag.index, Math.min(table.end, table.tag.index + 120)),
+            table.index,
+            firstCharacters(source.slice(table.index, table.closeEnd), 120),
           ),
           remediation:
             'For data tables, add correctly scoped headers and a useful caption when needed.',
@@ -604,7 +1018,7 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
     }
   }
 
-  for (const tag of tags) {
+  for (const tag of exposedTags) {
     const interactive =
       ['button', 'input', 'select', 'textarea'].includes(tag.name) ||
       (tag.name === 'a' && Boolean(tag.attributes.href)) ||
@@ -634,7 +1048,7 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
     }
   }
 
-  for (const tag of tags) {
+  for (const tag of exposedTags) {
     const hasExecutableTiming =
       (['audio', 'video'].includes(tag.name) && Object.hasOwn(tag.attributes, 'autoplay')) ||
       (tag.name === 'meta' && tag.attributes['http-equiv']?.toLowerCase() === 'refresh');
@@ -648,7 +1062,9 @@ export function scanSource(html: string, options: ScanOptions): AccessibilityRep
           evidence: 'runtime',
           message:
             'Source markup configures automatic media or refresh behavior that needs runtime timing review.',
-          wcag: ['2.2.1', '2.2.2'],
+          // Sound that starts by itself is 1.4.2 and moving pictures 2.2.2; a
+          // timed refresh is a time limit, 2.2.1.
+          wcag: tag.name === 'meta' ? ['2.2.1'] : ['1.4.2', '2.2.2'],
           location: tag.location,
           remediation: 'Provide pause, stop, hide, disable, or adjustment controls as applicable.',
           verification:

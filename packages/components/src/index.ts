@@ -116,7 +116,8 @@ export function createRovingTabindex(
   }
 
   function canFocus(item: HTMLElement): boolean {
-    return !item.matches(':disabled');
+    // A hidden or inert item cannot take focus, so it must not hold the tab stop.
+    return !item.matches(':disabled') && !item.closest('[hidden], [inert]');
   }
 
   function setTabStop(stop: HTMLElement | undefined): void {
@@ -149,6 +150,15 @@ export function createRovingTabindex(
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const current = document.activeElement as HTMLElement;
     if (!getItems().includes(current)) return;
+    // The browser already moves between radio buttons of one name with the
+    // arrow keys and checks the one it lands on. Taking the key over would
+    // move focus and leave the old one checked.
+    if (
+      current instanceof HTMLInputElement &&
+      current.type === 'radio' &&
+      e.key.startsWith('Arrow')
+    )
+      return;
     const items = getItems().filter((item) => item === current || canFocus(item));
     const index = items.indexOf(current);
     const along = axis();
@@ -206,13 +216,37 @@ export function createRovingTabindex(
 // Screen Reader Announcements
 // ============================================================
 
+/** Escape presses a menu or dialog has already acted on, so one press closes one thing. */
+const handledEscapes = new WeakSet<Event>();
+
 let _liveRegion: HTMLElement | null = null;
 let _pendingMessages: string[] = [];
 let _pendingPoliteness: 'polite' | 'assertive' = 'polite';
 let _frameScheduled = false;
 
-function ensureLiveRegion(): HTMLElement {
+/**
+ * Where the live region has to sit to be heard. A modal dialog makes the rest
+ * of the page inert, and assistive technology ignores a live region in inert
+ * content, so while one is open the region goes inside it.
+ */
+function announcementHost(): HTMLElement {
+  const managed = AccessibleDialog.topmostElement();
+  if (managed?.isConnected) return managed;
+  try {
+    const modals = document.querySelectorAll<HTMLElement>('dialog:modal');
+    if (modals.length > 0) return modals[modals.length - 1];
+  } catch {
+    // The :modal selector is not supported here.
+  }
+  return document.body;
+}
+
+function ensureLiveRegion(container?: HTMLElement): HTMLElement {
+  const host = container ?? announcementHost();
   // A page that replaces its body takes the old region with it.
+  if (_liveRegion?.isConnected && _liveRegion.parentElement !== host) {
+    host.appendChild(_liveRegion);
+  }
   if (!_liveRegion || !_liveRegion.isConnected) {
     _liveRegion = document.createElement('div');
     _liveRegion.setAttribute('aria-live', 'polite');
@@ -228,7 +262,7 @@ function ensureLiveRegion(): HTMLElement {
       whiteSpace: 'nowrap',
       border: '0',
     });
-    document.body.appendChild(_liveRegion);
+    host.appendChild(_liveRegion);
   }
   return _liveRegion;
 }
@@ -238,6 +272,11 @@ function ensureLiveRegion(): HTMLElement {
  *
  * @param message - Text to announce
  * @param politeness - 'polite' waits for idle; 'assertive' interrupts immediately
+ * @param options - `container` names the element to put the live region in
+ *
+ * While a modal dialog is open the live region moves inside it, because the
+ * rest of the page is inert and would not be announced. Pass `container` when
+ * the page uses a modal this package does not know about.
  *
  * Messages sent before the next frame are announced together, in order, so a
  * second call does not wipe out the first. If any of them is assertive, the
@@ -252,8 +291,10 @@ function ensureLiveRegion(): HTMLElement {
 export function announceToScreenReader(
   message: string,
   politeness: 'polite' | 'assertive' = 'polite',
+  options: { container?: HTMLElement } = {},
 ): void {
-  const region = ensureLiveRegion();
+  const { container } = options;
+  const region = ensureLiveRegion(container);
   _pendingMessages.push(message);
   if (_frameScheduled) {
     // A write is already on its way; this message joins it instead of replacing it.
@@ -269,7 +310,7 @@ export function announceToScreenReader(
   region.textContent = '';
   // Force a DOM mutation so the screen reader registers the change
   requestAnimationFrame(() => {
-    const target = ensureLiveRegion();
+    const target = ensureLiveRegion(container);
     const messages = _pendingMessages;
     _pendingMessages = [];
     _frameScheduled = false;
@@ -364,19 +405,20 @@ export class AccessibleDialog {
   /** Open dialogs, oldest first. Only the last one answers Escape. */
   private static openDialogs: AccessibleDialog[] = [];
   /** Escape presses a dialog has already acted on, so one press closes one dialog. */
-  private static handledEscapes = new WeakSet<Event>();
 
   private element: HTMLElement;
   private trap: FocusTrap;
   private opts: Required<DialogOptions>;
   private closeButton: Element | null = null;
   private addedTabindex = false;
+  /** Elements this dialog made inert while open, to put back on close. */
+  private madeInert: Element[] = [];
   private onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || !this.isOpen()) return;
-    if (AccessibleDialog.handledEscapes.has(event)) return;
+    if (handledEscapes.has(event)) return;
     const open = AccessibleDialog.openDialogs;
     if (open.length > 0 && open[open.length - 1] !== this) return;
-    AccessibleDialog.handledEscapes.add(event);
+    handledEscapes.add(event);
     this.close();
   };
   private onCloseClick = (): void => this.close();
@@ -427,8 +469,38 @@ export class AccessibleDialog {
     return this.element.tagName === 'DIALOG' ? (this.element as HTMLDialogElement) : null;
   }
 
+  /** The element of the dialog opened last, if any is open. */
+  static topmostElement(): HTMLElement | undefined {
+    return AccessibleDialog.openDialogs[AccessibleDialog.openDialogs.length - 1]?.element;
+  }
+
   private untrack(): void {
     AccessibleDialog.openDialogs = AccessibleDialog.openDialogs.filter((item) => item !== this);
+  }
+
+  /**
+   * `aria-modal` hides the page from screen readers but does not stop a
+   * pointer or a switch from reaching it. A `<dialog>` opened with
+   * `showModal()` gets that from the browser; any other element needs the
+   * rest of the page made inert, which is every sibling of the dialog and of
+   * each of its ancestors.
+   */
+  private setBackgroundInert(): void {
+    for (let node: Element | null = this.element; node && node !== document.body;) {
+      const parent: Element | null = node.parentElement;
+      for (const sibling of Array.from(parent?.children ?? [])) {
+        if (sibling === node || sibling.hasAttribute('inert')) continue;
+        if (['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE'].includes(sibling.tagName)) continue;
+        sibling.setAttribute('inert', '');
+        this.madeInert.push(sibling);
+      }
+      node = parent;
+    }
+  }
+
+  private restoreBackground(): void {
+    for (const element of this.madeInert) element.removeAttribute('inert');
+    this.madeInert = [];
   }
 
   /** Returns true if the dialog is currently visible. */
@@ -449,6 +521,7 @@ export class AccessibleDialog {
         native.setAttribute('open', '');
       }
     }
+    if (!native && this.madeInert.length === 0) this.setBackgroundInert();
     this.untrack();
     AccessibleDialog.openDialogs.push(this);
     this.trap.activate();
@@ -465,6 +538,8 @@ export class AccessibleDialog {
       if (typeof native.close === 'function') native.close();
       else native.removeAttribute('open');
     }
+    // Before focus goes back: the trigger is in the part that was inert.
+    this.restoreBackground();
     this.trap.deactivate();
     this.opts.onClose();
   }
@@ -480,6 +555,13 @@ export class AccessibleDialog {
     this.element.removeEventListener('cancel', this.onNativeCancel);
     this.element.removeEventListener('close', this.onNativeClose);
     this.untrack();
+    // A <dialog> left open would keep the page behind it blocked for good.
+    const native = this.native();
+    if (native?.hasAttribute('open')) {
+      if (typeof native.close === 'function') native.close();
+      else native.removeAttribute('open');
+    }
+    this.restoreBackground();
     this.trap.deactivate();
     if (this.addedTabindex) this.element.removeAttribute('tabindex');
   }
@@ -490,7 +572,9 @@ export class AccessibleDialog {
 // ============================================================
 
 /**
- * Manages keyboard navigation and ARIA state for a disclosure-style menu.
+ * Manages keyboard navigation and ARIA state for a menu button and its menu.
+ * The list gets `role="menu"`, which suits commands. For site navigation use a
+ * plain disclosure (a button with `aria-expanded` and a list of links) instead.
  *
  * - Click trigger → toggles menu open/closed
  * - Escape → closes menu, returns focus to trigger
@@ -516,6 +600,8 @@ export class AccessibleMenu {
   private onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (!this.isOpen()) return;
     if (event.key === 'Escape') {
+      if (handledEscapes.has(event)) return;
+      handledEscapes.add(event);
       this.close();
     } else if (event.key === 'Tab') {
       // With focus back on the trigger, the browser tabs onward from there.
@@ -538,13 +624,27 @@ export class AccessibleMenu {
   private onMenuClick = (event: MouseEvent): void => {
     const item = this.itemFor(event.target);
     if (!item || !this.isOpen()) return;
-    if (item.getAttribute('aria-disabled') === 'true' || item.hasAttribute('aria-haspopup')) return;
+    const popup = item.getAttribute('aria-haspopup');
+    if (item.getAttribute('aria-disabled') === 'true' || (popup !== null && popup !== 'false')) {
+      return;
+    }
     this.close();
   };
   private onMenuKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && this.isOpen() && !handledEscapes.has(event)) {
+      // Seen here before any dialog around the menu sees it at the document.
+      handledEscapes.add(event);
+      this.close();
+      return;
+    }
     if (event.key !== 'Enter' && event.key !== ' ') return;
     const item = this.itemFor(event.target);
     if (!item) return;
+    if (item.getAttribute('aria-disabled') === 'true') {
+      // A disabled item can hold focus but must not act.
+      event.preventDefault();
+      return;
+    }
     // Buttons, and links on Enter, already turn the key into a click.
     const browserClicks =
       item instanceof HTMLButtonElement ||
@@ -581,7 +681,8 @@ export class AccessibleMenu {
 
   /** Toggle open/closed. */
   toggle(): void {
-    this.isOpen() ? this.close() : this.open();
+    if (this.isOpen()) this.close();
+    else this.open();
   }
 
   /** Open the menu and focus the first item that is not disabled. */
@@ -613,3 +714,4 @@ export class AccessibleMenu {
     document.removeEventListener('click', this.onDocumentClick);
   }
 }
+export * from './widgets';

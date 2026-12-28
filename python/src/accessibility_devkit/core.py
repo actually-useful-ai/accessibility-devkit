@@ -77,9 +77,29 @@ def _round_two(value):
     return math.floor(value * 100 + 0.5) / 100
 
 
+_SENTENCE_END = re.compile("([.!?]+)([\"'\u201d\u2019)\\]}]*)(?:\\s+|$)")
+_MID_SENTENCE_STOP = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.){1,10}[A-Za-z])$", re.IGNORECASE)
+
+
+def _split_english_sentences(text):
+    sentences = []
+    start = 0
+    # A closing quote or bracket after the full stop still ends the sentence.
+    for match in _SENTENCE_END.finditer(text):
+        before = text[start:match.start()]
+        # "Dr. Smith" and "e.g. this" hold a full stop and a space mid-sentence.
+        # Only the last word matters; searching the whole sentence each time would be quadratic.
+        if match.group(1) == "." and not match.group(2) and match.end() < len(text) and _MID_SENTENCE_STOP.search(before[-32:]):
+            continue
+        sentences.append(before.strip())
+        start = match.end()
+    sentences.append(text[start:].strip())
+    return [sentence for sentence in sentences if sentence]
+
+
 def analyze_readable_text(text):
     words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", text)
-    sentence_parts = [part.strip() for part in re.split(r"[.!?]+(?:\s|$)", text) if part.strip()]
+    sentence_parts = _split_english_sentences(text)
     sentence_count = max(len(sentence_parts), 1 if text.strip() else 0)
     word_count = len(words)
     base = {"language": "en", "method": "english-heuristic", "sentences": sentence_count, "words": word_count}
@@ -112,23 +132,34 @@ def exceeds_flash_frequency_limit(flashes_per_second):
 
 
 def _validate_optional_non_negative(value, label):
-    if value is not None and (not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
+    # bool is a kind of int in Python; a policy that says true for a number is malformed.
+    if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
         raise ValueError(f"{label} must be a finite, non-negative number.")
 
 
+def _validate_optional_boolean(value, label):
+    if value is not None and not isinstance(value, bool):
+        raise TypeError(f"{label} must be true or false.")
+
+
 def assess_time_limit(policy):
+    if not isinstance(policy, dict):
+        raise TypeError("A time-limit policy must be an object.")
+    for name in ("canDisable", "essential", "realTime"):
+        _validate_optional_boolean(policy.get(name), name)
     _validate_optional_non_negative(policy.get("limitMs"), "limitMs")
     _validate_optional_non_negative(policy.get("adjustmentMultiplier"), "adjustmentMultiplier")
     _validate_optional_non_negative(policy.get("warningDurationMs"), "warningDurationMs")
     _validate_optional_non_negative(policy.get("extensionCount"), "extensionCount")
     if (policy.get("limitMs") or 0) > 20 * 60 * 60 * 1000:
         return {"status": "passes", "satisfiedBy": "over-20-hours", "reason": "The time limit is longer than 20 hours."}
-    if policy.get("essential") or policy.get("realTime"):
-        return {"status": "manual", "satisfiedBy": None, "reason": "Essential and real-time exceptions require contextual human review."}
     if policy.get("canDisable"):
         return {"status": "passes", "satisfiedBy": "disabled", "reason": "The time limit can be disabled."}
     if policy.get("adjustmentMultiplier", 0) >= 10:
         return {"status": "passes", "satisfiedBy": "adjustment", "reason": "The time limit can be adjusted to at least ten times its default duration."}
     if policy.get("warningDurationMs", 0) >= 20_000 and policy.get("extensionCount", 0) >= 10:
         return {"status": "passes", "satisfiedBy": "extensions", "reason": "The warning provides at least 20 seconds and at least ten extensions."}
+    # An exception only matters when nothing above already satisfies the criterion.
+    if policy.get("essential") or policy.get("realTime"):
+        return {"status": "manual", "satisfiedBy": None, "reason": "Essential and real-time exceptions require contextual human review."}
     return {"status": "fails", "satisfiedBy": None, "reason": "No deterministic Timing Adjustable alternative was established by this policy."}

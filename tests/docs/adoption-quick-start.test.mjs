@@ -23,15 +23,20 @@ async function read(relativePath) {
   return readFile(path.join(root, relativePath), 'utf8');
 }
 
+/** The version the README's install commands must name. */
+async function releaseVersion() {
+  return JSON.parse(await read('packages/core/package.json')).version;
+}
+
 test('offers outcomes, installable checks, and the review workflow', async () => {
   const readme = await read('README.md');
 
   assert.match(readme, /## Start with the outcome/i);
   assert.match(readme, /## Install the published release/i);
-  assert.match(readme, /npx @accessibility-devkit\/cli@1\.1\.2 contrast/i);
+  assert.ok(readme.includes(`npx @accessibility-devkit/cli@${await releaseVersion()} contrast`));
   assert.match(
     readme,
-    /Changes on the default branch.*available from source until a later release/i,
+    /changes on the default branch.*available from source until the next release/i,
   );
   assert.doesNotMatch(readme, /source-only|not yet published to npm/i);
   assert.match(readme, /Plugins Directory/i);
@@ -146,7 +151,11 @@ test('documents installable npm and Python routes without hiding source developm
 
   const readme = await read('README.md');
   assert.match(readme, /npm install @accessibility-devkit\/core/i);
-  assert.match(readme, /pipx run --spec accessibility-devkit==1\.1\.2 accessibility-devkit/i);
+  assert.ok(
+    readme.includes(
+      `pipx run --spec accessibility-devkit==${await releaseVersion()} accessibility-devkit`,
+    ),
+  );
   assert.match(readme, /from accessibility_devkit import/i);
   assert.match(readme, /require\('@accessibility-devkit\/core'\)/i);
   assert.match(readme, /## v1\.0 to v1\.1 migration/i);
@@ -162,13 +171,14 @@ test('publishes dual module metadata for every package when releases begin', asy
     assert.equal(packageManifest.module, './dist/index.mjs');
     assert.deepEqual(packageManifest.exports, {
       '.': {
-        types: './dist/index.d.ts',
-        import: './dist/index.mjs',
-        require: './dist/index.js',
+        // Each entry carries its own declarations, so an ES module consumer
+        // is not handed the CommonJS types.
+        import: { types: './dist/index.d.mts', default: './dist/index.mjs' },
+        require: { types: './dist/index.d.ts', default: './dist/index.js' },
       },
     });
     assert.deepEqual(packageManifest.publishConfig, { access: 'public', provenance: true });
-    assert.equal(packageManifest.version, '1.1.2');
+    assert.equal(packageManifest.version, packages[0].version);
     assert.ok(packageManifest.files.includes('LICENSE'));
   }
 });

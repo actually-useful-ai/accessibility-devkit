@@ -78,6 +78,11 @@ describe('time-limit assessment', () => {
 
   it('routes essential and real-time exceptions to manual review', () => {
     expect(assessTimeLimit({ essential: true })).toMatchObject({ status: 'manual' });
+    // A limit that can be turned off already passes; the exception is not needed.
+    expect(assessTimeLimit({ essential: true, canDisable: true })).toMatchObject({
+      status: 'passes',
+      satisfiedBy: 'disabled',
+    });
     expect(assessTimeLimit({ realTime: true })).toMatchObject({ status: 'manual' });
   });
 });
@@ -96,5 +101,32 @@ describe('limits the helpers must not paper over', () => {
     });
     expect(assessTimeLimit({ limitMs: twentyHours })).toMatchObject({ status: 'fails' });
     expect(() => assessTimeLimit({ limitMs: -1 })).toThrow(RangeError);
+  });
+});
+
+describe('sentences that end inside a quote', () => {
+  it('counts a sentence that ends with a closing quote or bracket', () => {
+    expect(analyzeReadableText('He said "stop." Then he left.').sentences).toBe(2);
+    expect(analyzeReadableText('It works (mostly.) Try it.').sentences).toBe(2);
+    expect(analyzeReadableText('Dr. Smith paid 3.14 dollars. Then he left.').sentences).toBe(2);
+    expect(analyzeReadableText('Use e.g. short words. Keep it clear.').sentences).toBe(2);
+  });
+});
+
+describe('sentence splitting cost', () => {
+  it('stays fast on a long run of titles', () => {
+    const text = `a.b.c.d ${'Dr. '.repeat(40_000)}end.`;
+    const started = performance.now();
+    expect(analyzeReadableText(text).sentences).toBe(1);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+});
+
+describe('assessTimeLimit input', () => {
+  it('refuses a policy whose flags are not true or false', () => {
+    expect(() => assessTimeLimit({ canDisable: 'false' } as never)).toThrow(TypeError);
+    expect(() => assessTimeLimit(null as never)).toThrow(TypeError);
+    expect(() => assessTimeLimit({ limitMs: true } as never)).toThrow(RangeError);
+    expect(assessTimeLimit({ limitMs: null, canDisable: true } as never).status).toBe('passes');
   });
 });

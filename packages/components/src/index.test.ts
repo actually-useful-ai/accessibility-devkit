@@ -234,6 +234,36 @@ describe('announceToScreenReader', () => {
     expect(region.getAttribute('aria-live')).toBe('polite');
   });
 
+  it('puts the region inside an open modal dialog, and back in the page after it closes', async () => {
+    document.body.innerHTML = '<div id="d"><button>OK</button></div>';
+    const dialog = new AccessibleDialog(document.getElementById('d')!);
+    announceToScreenReader('Page loaded');
+    await nextFrame();
+    expect(document.querySelector('[aria-live]')!.parentElement).toBe(document.body);
+
+    dialog.open();
+    announceToScreenReader('Saved');
+    await nextFrame();
+    const region = document.querySelector('[aria-live]')!;
+    expect(region.parentElement).toBe(document.getElementById('d'));
+    expect(region.textContent).toBe('Saved');
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(1);
+
+    dialog.close();
+    announceToScreenReader('Closed');
+    await nextFrame();
+    expect(document.querySelector('[aria-live]')!.parentElement).toBe(document.body);
+    dialog.destroy();
+  });
+
+  it('uses the container it is given', async () => {
+    document.body.innerHTML = '<section id="panel"></section>';
+    const panel = document.getElementById('panel')!;
+    announceToScreenReader('Loaded', 'polite', { container: panel });
+    await nextFrame();
+    expect(panel.querySelector('[aria-live]')!.textContent).toBe('Loaded');
+  });
+
   it('makes a new region when the page has thrown the old one away', async () => {
     announceToScreenReader('First view loaded');
     await nextFrame();
@@ -388,5 +418,100 @@ describe('AccessibleMenu closing', () => {
     menu!.open();
 
     expect(activeId()).toBe('two');
+  });
+});
+
+describe('review fixes', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('does not put the tab stop on a hidden item', () => {
+    document.body.innerHTML =
+      '<div id="g"><button hidden>A</button><button id="b">B</button></div>';
+    const roving = createRovingTabindex(document.getElementById('g')!, 'button');
+    expect(document.getElementById('b')!.getAttribute('tabindex')).toBe('0');
+    roving.destroy();
+  });
+
+  const menuMarkup =
+    '<button id="t">Menu</button><div id="m"><div role="menuitem" id="off" aria-disabled="true" tabindex="-1">Off</div><button role="menuitem" id="save" aria-haspopup="false">Save</button></div>';
+
+  it('does not activate a disabled menu item from the keyboard', () => {
+    document.body.innerHTML = menuMarkup;
+    const menu = new AccessibleMenu(document.getElementById('t')!, document.getElementById('m')!);
+    const acted = vi.fn();
+    document.getElementById('off')!.addEventListener('click', acted);
+    menu.open();
+    key(document.getElementById('off')!, 'Enter');
+    expect(acted).not.toHaveBeenCalled();
+    expect(menu.isOpen()).toBe(true);
+    menu.destroy();
+  });
+
+  it('closes after an item whose aria-haspopup is false', () => {
+    document.body.innerHTML = menuMarkup;
+    const menu = new AccessibleMenu(document.getElementById('t')!, document.getElementById('m')!);
+    menu.open();
+    document.getElementById('save')!.click();
+    expect(menu.isOpen()).toBe(false);
+    menu.destroy();
+  });
+
+  it('closes only the menu when Escape is pressed in a menu inside a dialog', () => {
+    document.body.innerHTML = `<div id="d">${menuMarkup}</div>`;
+    const dialog = new AccessibleDialog(document.getElementById('d')!);
+    const menu = new AccessibleMenu(document.getElementById('t')!, document.getElementById('m')!);
+    dialog.open();
+    menu.open();
+    key(document.getElementById('save')!, 'Escape');
+    expect(menu.isOpen()).toBe(false);
+    expect(dialog.isOpen()).toBe(true);
+    key(document.getElementById('t')!, 'Escape');
+    expect(dialog.isOpen()).toBe(false);
+    menu.destroy();
+    dialog.destroy();
+  });
+});
+
+describe('dialog and radio fixes', () => {
+  it('makes the page behind a custom dialog inert while it is open', () => {
+    document.body.innerHTML =
+      '<header id="top"><button>Menu</button></header><main><div id="d"><button data-dialog-close>Close</button></div><p id="beside">Text</p></main>';
+    const dialog = new AccessibleDialog(document.getElementById('d')!);
+    dialog.open();
+    expect(document.getElementById('top')!.hasAttribute('inert')).toBe(true);
+    expect(document.getElementById('beside')!.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('main')!.hasAttribute('inert')).toBe(false);
+    dialog.close();
+    expect(document.querySelectorAll('[inert]').length).toBe(0);
+    dialog.destroy();
+  });
+
+  it('leaves alone anything that was inert already, and restores on destroy', () => {
+    document.body.innerHTML = '<aside id="a" inert></aside><div id="d"></div><p id="p"></p>';
+    const dialog = new AccessibleDialog(document.getElementById('d')!);
+    dialog.open();
+    dialog.destroy();
+    expect(document.getElementById('a')!.hasAttribute('inert')).toBe(true);
+    expect(document.getElementById('p')!.hasAttribute('inert')).toBe(false);
+  });
+
+  it('leaves arrow keys on radio buttons to the browser', () => {
+    document.body.innerHTML =
+      '<div id="g"><input type="radio" name="n" id="r1" checked><input type="radio" name="n" id="r2"></div>';
+    const group = document.getElementById('g')!;
+    const { destroy } = createRovingTabindex(group, 'input');
+    const first = document.getElementById('r1') as HTMLInputElement;
+    first.focus();
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowDown',
+      bubbles: true,
+      cancelable: true,
+    });
+    first.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(first);
+    destroy();
   });
 });

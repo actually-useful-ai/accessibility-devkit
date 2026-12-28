@@ -1,0 +1,43 @@
+{
+  "summary": {
+    "errors": 17,
+    "warnings": 2,
+    "info": 0,
+    "findings": 19,
+    "manualChecks": 11
+  },
+  "findings": [
+    "document-title",
+    "duplicate-id",
+    "duplicate-id",
+    "image-alt-missing",
+    "image-alt-missing",
+    "form-label",
+    "link-purpose",
+    "button-name",
+    "button-name",
+    "button-name",
+    "button-name",
+    "button-name",
+    "button-name",
+    "button-name",
+    "button-name",
+    "aria-hidden-focus",
+    "aria-hidden-focus",
+    "aria-hidden-focus",
+    "empty-heading"
+  ],
+  "manualChecks": [
+    "color-only-communication",
+    "contrast-rendered",
+    "landmark-structure",
+    "image-alt-empty-context",
+    "cvi-individual-profile",
+    "cvi-visual-complexity",
+    "cvi-fatigue-motion",
+    "cvi-multisensory-alternatives",
+    "switch-control-verification",
+    "switch-timing-preferences",
+    "switch-simple-action"
+  ]
+}

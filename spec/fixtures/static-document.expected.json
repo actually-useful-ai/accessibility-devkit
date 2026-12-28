@@ -1,0 +1,39 @@
+{
+  "summary": {
+    "errors": 11,
+    "warnings": 2,
+    "info": 0,
+    "findings": 13,
+    "manualChecks": 13
+  },
+  "findings": [
+    "document-language-invalid",
+    "document-title",
+    "image-alt-missing",
+    "link-purpose",
+    "button-name",
+    "meta-viewport",
+    "button-name",
+    "frame-title",
+    "aria-role-invalid",
+    "aria-hidden-focus",
+    "aria-hidden-focus",
+    "meta-viewport",
+    "empty-heading"
+  ],
+  "manualChecks": [
+    "color-only-communication",
+    "contrast-rendered",
+    "landmark-structure",
+    "table-headers-context",
+    "timing-media-control",
+    "timing-media-control",
+    "cvi-individual-profile",
+    "cvi-visual-complexity",
+    "cvi-fatigue-motion",
+    "cvi-multisensory-alternatives",
+    "switch-control-verification",
+    "switch-timing-preferences",
+    "switch-simple-action"
+  ]
+}

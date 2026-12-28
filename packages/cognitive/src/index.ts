@@ -87,7 +87,7 @@ export function createSessionTimeout(options: SessionTimeoutOptions): SessionTim
   if (!Number.isFinite(options.idleMs) || options.idleMs <= 0 || options.idleMs > MAX_TIMER_MS) {
     throw new RangeError(`idleMs must be more than 0 and at most ${MAX_TIMER_MS} milliseconds.`);
   }
-  if (options.onWarn && !(warnMs >= 0 && warnMs < options.idleMs)) {
+  if (options.onWarn && !(warnMs > 0 && warnMs < options.idleMs)) {
     throw new RangeError(
       `warnMs (${warnMs}) must be shorter than idleMs (${options.idleMs}), or the warning can never be given.`,
     );
@@ -235,7 +235,18 @@ export function createFieldMemory(
   const absorb = (records: MutationRecord[]): void => {
     for (const record of records) {
       if (record.type === 'attributes') {
-        if (record.oldValue?.toLowerCase() === 'password') markPassword(record.target as Element);
+        const el = record.target as Element;
+        if (
+          everPassword.has(el) ||
+          el.matches('input[type="password" i]') ||
+          (record.attributeName === 'type' && record.oldValue?.toLowerCase() === 'password') ||
+          (record.attributeName === 'name' && passwordNames.has(record.oldValue ?? ''))
+        ) {
+          markPassword(el);
+          if (record.attributeName === 'name' && record.oldValue) {
+            passwordNames.add(record.oldValue);
+          }
+        }
       } else {
         record.addedNodes.forEach((node) => {
           if (!(node instanceof Element)) return;
@@ -245,20 +256,15 @@ export function createFieldMemory(
       }
     }
   };
-  // Watches for password fields that are added, or switched to text, after setup.
+  // Pending mutations are also consumed synchronously by save().
   const observer = typeof MutationObserver === 'function' ? new MutationObserver(absorb) : null;
-  observer?.observe(form, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    attributeFilter: ['type'],
-    attributeOldValue: true,
-  });
-  notePasswords(form);
 
   const isSecret = (el: RememberedField): boolean => {
     if (el.type === 'password') markPassword(el);
-    if (everPassword.has(el) || passwordNames.has(el.name)) return true;
+    if (everPassword.has(el) || passwordNames.has(el.name)) {
+      markPassword(el);
+      return true;
+    }
     if (el.closest('[data-field-memory="off"]')) return true;
     const tokens = (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
     return tokens.some((token) => SECRET_AUTOCOMPLETE.has(token));
@@ -321,19 +327,33 @@ export function createFieldMemory(
   };
 
   const onInput = (): void => save();
+  const stop = (): void => {
+    observer?.disconnect();
+    form.removeEventListener('input', onInput);
+    form.removeEventListener('change', onInput);
+  };
 
-  restore();
-  form.addEventListener('input', onInput);
-  form.addEventListener('change', onInput);
+  try {
+    observer?.observe(form, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['type', 'name'],
+      attributeOldValue: true,
+    });
+    notePasswords(form);
+    restore();
+    form.addEventListener('input', onInput);
+    form.addEventListener('change', onInput);
+  } catch (error) {
+    stop();
+    throw error;
+  }
 
   return {
     save,
     clear: () => storage.removeItem(storageKey),
-    stop: () => {
-      observer?.disconnect();
-      form.removeEventListener('input', onInput);
-      form.removeEventListener('change', onInput);
-    },
+    stop,
   };
 }
 

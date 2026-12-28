@@ -47,20 +47,20 @@ Some conclusions still require people and tools outside the repository. Keyboard
 
 ## Install the published release
 
-Version 1.1.2 is available for all ten npm packages and the Python package. The examples below select that published release. Changes on the default branch, including dependency updates, are available from source until a later release is published.
+Version 1.2.0 is available for all ten npm packages and the Python package. The examples below select that published release. Later changes on the default branch are available from source until the next release.
 
 Use Node 22+ or Python 3.11+ to run a check:
 
 ```bash
-npx @accessibility-devkit/cli@1.1.2 contrast '#595959' '#ffffff'
-pipx run --spec accessibility-devkit==1.1.2 accessibility-devkit contrast '#595959' '#ffffff'
+npx @accessibility-devkit/cli@1.2.0 contrast '#595959' '#ffffff'
+pipx run --spec accessibility-devkit==1.2.0 accessibility-devkit contrast '#595959' '#ffffff'
 ```
 
 Import a portable utility:
 
 ```bash
-npm install @accessibility-devkit/core@1.1.2
-python -m pip install accessibility-devkit==1.1.2
+npm install @accessibility-devkit/core@1.2.0
+python -m pip install accessibility-devkit==1.2.0
 ```
 
 ```js
@@ -142,7 +142,7 @@ Run these marketplace commands in Claude Code, then use the same first prompt:
 ## Optional drafting and agent tools
 
 Two additional packages are available from this repository's source. They are separate
-from the ten published 1.1.2 packages and are not included in the installed 1.1.2 plugin:
+from the ten published packages and are not included in the installed plugin:
 
 - [`assist`](./packages/assist): contextual alt-text drafts, accessibility review suggestions,
   and selectable word suggestions through an explicitly chosen provider and model. It
@@ -179,7 +179,7 @@ The published packages include a [portable core](./packages/core) and [CLI](./pa
 | ---------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------- |
 | Automated checks and pipeline reporting                                | [`audit`](./packages/audit)                   | axe-core audits, report formatting, ESLint configuration                      |
 | Focus, keyboard behavior, dialogs, menus, and status messages          | [`components`](./packages/components)         | focus traps, roving tabindex, skip links, live regions                        |
-| Contrast, color perception, text spacing, and system preferences       | [`accommodations`](./packages/accommodations) | contrast checks, color adjustment, reduced-motion detection                   |
+| Contrast, color perception, text spacing, and system preferences       | [`accommodations`](./packages/accommodations) | contrast checks, color adjustment, forced-colors detection, reflow review     |
 | Small targets, drag-only controls, and repeated accidental input       | [`motor`](./packages/motor)                   | target-size checks, pointer cancellation, keyboard dragging, tremor tolerance |
 | Time pressure, repeated entry, blocked paste, and irreversible actions | [`cognitive`](./packages/cognitive)           | timeout warnings, field memory, authentication checks, undo                   |
 | Hard-to-read text and unexplained abbreviations                        | [`language`](./packages/language)             | readability scores, long-sentence flags, abbreviation annotation              |
@@ -200,7 +200,7 @@ pnpm build
 pnpm test
 ```
 
-The build produces CommonJS, ECMAScript module, and TypeScript declaration files. Use source builds for changes that have not yet been released; package imports also work with the published packages.
+The build produces CommonJS, ECMAScript module, and TypeScript declaration files. Use source builds for changes that have not yet been released; package imports also work with the published packages. `@accessibility-devkit/audit` 1.1.2 failed when imported as an ES module; 1.2.0 fixes that.
 
 ## Report contract
 
@@ -223,21 +223,29 @@ v1.1 makes a clean pre-registry API break so names describe what the code can pr
 
 Invalid colors now throw instead of becoming black. Dwell and repeat intervals are explicit. English readability results identify their method. `createSessionTimeout` remains an implementation helper; use `assessTimeLimit` for policy boundaries.
 
-## Changes after 1.1.2
+## Changes in 1.2.0
 
-These fixes change behavior that existing code may rely on:
+These changes alter behavior that code written for 1.1.2 may rely on:
 
-| Area                      | Before                                             | Now                                                                                             |
-| ------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `createSessionTimeout`    | Accepted any numbers                               | Throws `RangeError` when the warning could never fire or the delay exceeds the browser's limit  |
-| `findNearestPassingColor` | Returned black or white even when both failed      | Throws `RangeError` (`ValueError` in Python) when no color passes                               |
-| `createFieldMemory`       | Stored every field it found                        | Skips passwords, one-time codes, card details, hidden and file inputs; restores choices as well |
-| `AccessibleMenu`          | Stayed open after an item was chosen               | Closes on choice and on Tab; an outside click no longer pulls focus back to the trigger         |
-| `duplicate-id` finding    | Always an error                                    | Error under 1.3.1 and 4.1.2 only when the `id` is referenced; otherwise an advisory warning     |
-| `auditMedia`              | Reported autoplay audio that has native controls   | Does not; media with no controls and no autoplay is reported under 2.1.1                        |
-| `applyTextSpacingTest`    | Set spacing on the container                       | Sets it on every element inside, over author values, and restores each one                      |
-| Scan of several files     | Merged items that shared a rule                    | Keeps every located item and starts its excerpt with the file path                              |
-| CLI standard input        | Always read, so a command could wait on a terminal | Read only when `-` is given                                                                     |
+| Area                            | Before                                                                        | Now                                                                                             |
+| ------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `createSessionTimeout`          | Accepted any numbers                                                          | Throws `RangeError` when the warning could never fire or the delay exceeds the browser's limit  |
+| `findNearestPassingColor`       | Returned black or white even when both failed                                 | Throws `RangeError` (`ValueError` in Python) when no color passes                               |
+| `createFieldMemory`             | Stored every field it found                                                   | Skips passwords, one-time codes, card details, hidden and file inputs; restores choices as well |
+| `AccessibleMenu`                | Stayed open after an item was chosen                                          | Closes on choice and on Tab; an outside click no longer pulls focus back to the trigger         |
+| `duplicate-id` finding          | Always an error                                                               | Error under 1.3.1 and 4.1.2 only when the `id` is referenced; otherwise an advisory warning     |
+| `auditMedia`                    | Reported autoplay audio that has native controls                              | Does not; media with no controls and no autoplay is reported under 2.1.1                        |
+| `applyTextSpacingTest`          | Set spacing on the container                                                  | Sets it on every element inside, over author values, and restores each one                      |
+| Scan of several files           | Merged items that shared a rule                                               | Keeps every located item and starts its excerpt with the file path                              |
+| Scan of a whole page            | No title, button, frame, zoom, or role rules                                  | Reports them, so a page that passed may now fail; `--fragment` skips the whole-document rules   |
+| `linkTranscript`                | Set `aria-describedby`, read as one flat string                               | Sets `aria-details`; `addTranscriptLink` adds a visible link                                    |
+| `announceToScreenReader`        | Live region always in `body`                                                  | Moves into an open modal dialog, where it can be heard                                          |
+| CLI standard input              | Always read, so a command could wait on a terminal                            | Read only when `-` is given                                                                     |
+| `simulateColorVisionDeficiency` | Applied to sRGB values; saturated colors too dark                             | Applied in linear light; simulated colors change                                                |
+| `AccessibleDialog`              | Left the page behind a non-`<dialog>` element reachable                       | Sets `inert` on the rest of the page while open                                                 |
+| Readability scores              | A sentence ending in a quote was merged with the next; `Dr.` ended a sentence | Both counted correctly, so scores for such text change                                          |
+| `assessTimeLimit`               | Treated any truthy flag as true                                               | Throws `TypeError` for a flag that is not `true` or `false`                                     |
+| Scanner and hidden content      | Checked content inside `hidden`; counted `aria-hidden` text as a name         | Skips hidden content; `aria-hidden` text and empty `aria-labelledby` targets name nothing       |
 
 ## Repository map
 
@@ -255,7 +263,7 @@ These fixes change behavior that existing code may rely on:
 The [keyboard shortcut example](./examples/keyboard-guard.md) runs from a local
 web server without a build. Its helper requires explicit shortcut enablement
 and application focus ownership, and leaves native buttons as the primary
-controls. It is a source example, separate from the published 1.1.2 packages;
+controls. It is a source example, separate from the published packages;
 its guide describes browser checks and the manual verification still needed.
 
 ## Development
@@ -273,7 +281,18 @@ pnpm changeset   # describe a change for versioning
 | Project                                                                   | What it does                                                                  |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | [awesome-accessibility](https://github.com/lukeslp/awesome-accessibility) | Curated accessibility resources and tools                                     |
+| [intentional-ux](https://github.com/actually-useful-ai/intentional-ux)    | Review of task paths, decision burden, and interaction cost                   |
 | [accessibility-atlas](https://github.com/lukeslp/accessibility-atlas)     | Disability demographics, web accessibility, and assistive-technology datasets |
+
+## Further reading
+
+- [WCAG 2.2](https://www.w3.org/TR/WCAG22/) is the current W3C Recommendation. [WCAG 3.0](https://www.w3.org/TR/wcag-3.0/) is a Working Draft and not yet something to conform to.
+- [ARIA Authoring Practices Guide](https://www.w3.org/WAI/ARIA/apg/) for the keyboard and role patterns the `components` package follows.
+- [ARIA-AT](https://aria-at.w3.org/) and [a11ysupport.io](https://a11ysupport.io/) for how screen readers actually handle a role or attribute.
+- [WCAG-EM](https://www.w3.org/WAI/test-evaluate/conformance/wcag-em/) for evaluating a whole site or app, and [ACT Rules](https://www.w3.org/WAI/standards-guidelines/act/) for how automated and manual test rules are written.
+- [Making Content Usable for People with Cognitive and Learning Disabilities](https://www.w3.org/TR/coga-usable/).
+- [The WebAIM Million](https://webaim.org/projects/million/): in the 2026 report, 95.9% of home pages had detectable failures, and six kinds (low contrast, missing alt text, missing form labels, empty links, empty buttons, missing page language) made up most of them. The static scanner covers all of these except rendered contrast, which is a manual check.
+- [awesome-accessibility](https://github.com/lukeslp/awesome-accessibility) for a much longer list of standards, tools, and learning material.
 
 ## Contributing
 

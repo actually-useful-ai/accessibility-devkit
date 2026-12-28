@@ -230,6 +230,8 @@ export function makeKeyboardDraggable(
   if (!hadTabindex) handle.setAttribute('tabindex', '0');
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    // Arrow keys inside a field or other control within the handle belong to it.
+    if (event.target !== handle) return;
     switch (event.key) {
       case 'ArrowLeft':
         event.preventDefault();
@@ -328,6 +330,10 @@ export function createDwellActivation(
   const delayMs = options.delayMs;
   if (!Number.isFinite(delayMs) || delayMs < 0) {
     throw new RangeError('delayMs must be a finite, non-negative number.');
+  }
+  if (delayMs > 2_147_483_647) {
+    // Past this a browser timer overflows and fires at once.
+    throw new RangeError('delayMs must not exceed 2147483647 (about 24.8 days).');
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
 

@@ -10,6 +10,11 @@
 // Track Checks (WCAG 1.2.2 Captions, 1.2.5 Audio Description)
 // ============================================================
 
+/** An empty src resolves to the page's own address, so the attribute is read instead. */
+function hasSource(track: HTMLTrackElement): boolean {
+  return Boolean(track.getAttribute('src')?.trim());
+}
+
 /**
  * Returns true if a video has at least one captions or subtitles track with a
  * source (WCAG 1.2.2).
@@ -18,7 +23,7 @@
  */
 export function hasCaptions(video: HTMLVideoElement): boolean {
   return Array.from(video.querySelectorAll('track')).some(
-    (track) => (track.kind === 'captions' || track.kind === 'subtitles') && Boolean(track.src),
+    (track) => (track.kind === 'captions' || track.kind === 'subtitles') && hasSource(track),
   );
 }
 
@@ -30,7 +35,7 @@ export function hasCaptions(video: HTMLVideoElement): boolean {
  */
 export function hasAudioDescription(video: HTMLVideoElement): boolean {
   return Array.from(video.querySelectorAll('track')).some(
-    (track) => track.kind === 'descriptions' && Boolean(track.src),
+    (track) => track.kind === 'descriptions' && hasSource(track),
   );
 }
 
@@ -181,10 +186,22 @@ export function ensureAudioControl(media: HTMLMediaElement): AudioControl | null
   };
 }
 
+function ensureTranscriptId(transcript: HTMLElement): string {
+  if (!transcript.id) {
+    transcript.id = `transcript-${Math.random().toString(36).slice(2, 9)}`;
+  }
+  return transcript.id;
+}
+
 /**
- * Associates a transcript element with a media element via `aria-describedby`,
- * so assistive technology can reach the transcript from the player. A missing
- * `id` on the transcript is generated.
+ * Associates a transcript element with a media element via `aria-details`, so
+ * assistive technology that supports it can say the player has details and
+ * move to them. A missing `id` on the transcript is generated.
+ *
+ * `aria-describedby` is not used: a description is read out as one flat
+ * string, which for a transcript means the whole text with its headings,
+ * speaker names, and links removed. Support for `aria-details` varies, so
+ * pair this with {@link addTranscriptLink}, which works for everyone.
  *
  * @param media - The media element
  * @param transcript - The element containing the transcript text
@@ -195,11 +212,39 @@ export function ensureAudioControl(media: HTMLMediaElement): AudioControl | null
  * ```
  */
 export function linkTranscript(media: HTMLMediaElement, transcript: HTMLElement): void {
-  if (!transcript.id) {
-    transcript.id = `transcript-${Math.random().toString(36).slice(2, 9)}`;
-  }
-  const existing = media.getAttribute('aria-describedby');
-  const ids = new Set(existing ? existing.split(/\s+/) : []);
-  ids.add(transcript.id);
-  media.setAttribute('aria-describedby', Array.from(ids).join(' '));
+  const id = ensureTranscriptId(transcript);
+  const ids = new Set((media.getAttribute('aria-details') ?? '').split(/\s+/).filter(Boolean));
+  ids.add(id);
+  media.setAttribute('aria-details', Array.from(ids).join(' '));
+}
+
+/**
+ * Inserts a visible link to the transcript straight after the media element,
+ * so anyone can reach it by sight, keyboard, or screen reader. A missing `id`
+ * on the transcript is generated. Calling it again returns the same link.
+ *
+ * @param media - The media element
+ * @param transcript - The element containing the transcript text
+ * @param text - Link text. Defaults to "Transcript"; name the recording when a
+ *   page has more than one.
+ * @returns The link, for styling or removal
+ *
+ * @example
+ * ```ts
+ * addTranscriptLink(video, transcript, 'Transcript of the keynote');
+ * ```
+ */
+export function addTranscriptLink(
+  media: HTMLMediaElement,
+  transcript: HTMLElement,
+  text = 'Transcript',
+): HTMLAnchorElement {
+  const href = `#${ensureTranscriptId(transcript)}`;
+  const next = media.nextElementSibling;
+  if (next instanceof HTMLAnchorElement && next.getAttribute('href') === href) return next;
+  const link = document.createElement('a');
+  link.href = href;
+  link.textContent = text;
+  media.insertAdjacentElement('afterend', link);
+  return link;
 }

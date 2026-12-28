@@ -1,4 +1,4 @@
-name: Publish v1.1
+name: Publish release
 
 on:
   push:
@@ -15,7 +15,22 @@ permissions:
   contents: read
 
 jobs:
+  versions:
+    name: Tag matches every version declaration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/check-versions.mjs "$RELEASE_TAG"
+        env:
+          RELEASE_TAG: ${{ inputs.ref || github.ref_name }}
+
   verify:
+    needs: versions
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ inputs.ref || github.ref }}
@@ -44,6 +59,7 @@ jobs:
       - run: npm --version
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - run: node scripts/skip-unregistered.mjs
       - run: pnpm changeset publish
         env:
           NPM_CONFIG_PROVENANCE: 'true'

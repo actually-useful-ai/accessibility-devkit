@@ -50,10 +50,26 @@ describe('CLI command contract', () => {
     expect((await executeCommand(['timing', failingPath, '--format', 'json'])).exitCode).toBe(1);
   });
 
+  it('writes control characters in text output as escapes and shows where a finding is', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'a11y-scan-'));
+    const path = join(directory, 'escape.html');
+    writeFileSync(
+      path,
+      '<html lang="en"><title>Page</title><img src="x" data-a="\u001b[31mred\u202e"></html>',
+    );
+
+    const { stdout } = await executeCommand(['scan', path]);
+    expect(stdout).toContain('line 1, column 36: <img src="x" data-a="\\u001b[31mred\\u202e">');
+    expect(stdout).not.toContain('\u001b');
+  });
+
   it('keeps manual checks from failing CI', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'a11y-scan-'));
     const path = join(directory, 'manual-only.html');
-    writeFileSync(path, '<html lang="en"><main><img src="dot.png" alt=""></main></html>');
+    writeFileSync(
+      path,
+      '<html lang="en"><title>Page</title><main><img src="dot.png" alt=""></main></html>',
+    );
 
     const result = await executeCommand(['scan', path, '--format', 'json', '--profile', 'all']);
     const report = jsonResult(result);
@@ -75,8 +91,14 @@ describe('CLI command contract', () => {
     const directory = mkdtempSync(join(tmpdir(), 'a11y-merge-'));
     const first = join(directory, 'first.html');
     const second = join(directory, 'second.html');
-    writeFileSync(first, '<html lang="en"><main><img src="a.png"></main></html>');
-    writeFileSync(second, '<html lang="en"><main><img src="b.png"></main></html>');
+    writeFileSync(
+      first,
+      '<html lang="en"><title>Page</title><main><img src="a.png"></main></html>',
+    );
+    writeFileSync(
+      second,
+      '<html lang="en"><title>Page</title><main><img src="b.png"></main></html>',
+    );
 
     const result = await executeCommand(['scan', first, second, '--format', 'json']);
     const report = JSON.parse(result.stdout) as {

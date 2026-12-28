@@ -40,6 +40,7 @@ interface ParsedArguments {
   format: OutputFormat;
   failOn: FailOn;
   profile?: Profile;
+  fragment?: boolean;
   level: ContrastLevel;
   textSize: TextSize;
 }
@@ -56,7 +57,9 @@ function parseArguments(args: string[]): ParsedArguments {
   for (let index = 0; index < args.length; index += 1) {
     const value = args[index];
     const next = args[index + 1];
-    if (value === '--format' && next) {
+    if (value === '--fragment') {
+      parsed.fragment = true;
+    } else if (value === '--format' && next) {
       if (!['text', 'json'].includes(next)) throw new TypeError('--format must be text or json.');
       parsed.format = next as OutputFormat;
       index += 1;
@@ -135,14 +138,34 @@ function formatText(value: AccessibilityReport): string {
     `Accessibility Devkit — ${value.target.value}`,
     `${value.summary.findings} finding(s), ${value.summary.manualChecks} manual check(s)`,
   ];
+  const located = (entry: ReportItem, prefix: string): string[] => [
+    `${prefix}${entry.ruleId}: ${entry.message}`,
+    ...(entry.location
+      ? [
+          `    line ${entry.location.line}, column ${entry.location.column}: ${entry.location.excerpt ?? ''}`.trimEnd(),
+        ]
+      : []),
+  ];
   for (const finding of value.findings) {
-    lines.push(`[${finding.severity.toUpperCase()}] ${finding.ruleId}: ${finding.message}`);
+    lines.push(...located(finding, `[${finding.severity.toUpperCase()}] `));
   }
   if (value.manualChecks.length) {
     lines.push('Manual verification still required:');
-    for (const check of value.manualChecks) lines.push(`- ${check.ruleId}: ${check.message}`);
+    for (const check of value.manualChecks) lines.push(...located(check, '- '));
   }
-  return `${lines.join('\n')}\n`;
+  return `${lines.map(printable).join('\n')}\n`;
+}
+
+/**
+ * Text output goes to a terminal, and excerpts come from the scanned file, so
+ * control characters and direction overrides are written as escapes instead.
+ */
+function printable(line: string): string {
+  return line.replace(
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }
 
 function output(value: AccessibilityReport, format: OutputFormat): string {
@@ -181,7 +204,11 @@ function scanCommand(positionals: string[], options: ParsedArguments): Accessibi
     throw new TypeError('Live URLs use the maintained browser runner: npx @axe-core/cli <url>');
   }
   const reports = positionals.map((path) =>
-    scanSource(readFileSync(path, 'utf8'), { target: path, profile: options.profile }),
+    scanSource(readFileSync(path, 'utf8'), {
+      target: path,
+      profile: options.profile,
+      fragment: options.fragment,
+    }),
   );
   return reports.length === 1 ? reports[0] : mergeScans(reports, positionals);
 }

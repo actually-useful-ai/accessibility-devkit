@@ -1,15 +1,20 @@
 {
   "name": "@accessibility-devkit/media",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Utilities for auditory and media accessibility: caption and transcript checks, audio-only detection, and autoplay-audio control.",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     }
   },
   "files": [

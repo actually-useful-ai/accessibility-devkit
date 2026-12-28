@@ -3,6 +3,7 @@
 import json
 import math
 import pathlib
+import re
 import sys
 
 from .core import analyze_readable_text, assess_time_limit, get_contrast_ratio, meets_contrast_threshold
@@ -11,14 +12,17 @@ from .scanner import scan_source
 
 
 def _parse(args):
-    options = {"format": "text", "fail_on": "error", "profile": None, "level": "AA", "text_size": "normal"}
+    options = {"format": "text", "fail_on": "error", "profile": None, "level": "AA", "text_size": "normal", "fragment": False}
     positionals = []
     index = 0
     mapping = {"--format": "format", "--fail-on": "fail_on", "--profile": "profile", "--level": "level", "--text-size": "text_size"}
     allowed = {"format": ("text", "json"), "fail_on": ("error", "warning", "never"), "profile": ("cvi", "switch", "all"), "level": ("AA", "AAA"), "text_size": ("normal", "large")}
     while index < len(args):
         value = args[index]
-        if value.startswith("--"):
+        if value == "--fragment":
+            options["fragment"] = True
+            index += 1
+        elif value.startswith("--"):
             if value not in mapping or index + 1 >= len(args):
                 raise ValueError(f"Unknown or incomplete option: {value}")
             key, option = mapping[value], args[index + 1]
@@ -32,13 +36,38 @@ def _parse(args):
     return positionals, options
 
 
+def _printable(line):
+    """Text output goes to a terminal and excerpts come from the scanned file,
+    so control characters and direction overrides are written as escapes."""
+    return re.sub(
+        "[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]",
+        lambda match: f"\\u{ord(match.group()):04x}",
+        line,
+    )
+
+
+def _number(value):
+    """Write a whole number without a trailing .0, as the Node CLI does."""
+    return int(value) if float(value).is_integer() else value
+
+
+def _located(entry, prefix):
+    lines = [f"{prefix}{entry['ruleId']}: {entry['message']}"]
+    location = entry.get("location")
+    if location:
+        lines.append(f"    line {location['line']}, column {location['column']}: {location.get('excerpt') or ''}".rstrip())
+    return lines
+
+
 def _text(report):
     lines = [f"Accessibility Devkit — {report['target']['value']}", f"{report['summary']['findings']} finding(s), {report['summary']['manualChecks']} manual check(s)"]
-    lines.extend(f"[{finding['severity'].upper()}] {finding['ruleId']}: {finding['message']}" for finding in report["findings"])
+    for finding in report["findings"]:
+        lines.extend(_located(finding, f"[{finding['severity'].upper()}] "))
     if report["manualChecks"]:
         lines.append("Manual verification still required:")
-        lines.extend(f"- {check['ruleId']}: {check['message']}" for check in report["manualChecks"])
-    return "\n".join(lines) + "\n"
+        for check in report["manualChecks"]:
+            lines.extend(_located(check, "- "))
+    return "\n".join(_printable(line) for line in lines) + "\n"
 
 
 def _fails(findings, threshold):
@@ -53,7 +82,7 @@ def _scan(positionals, options):
         raise ValueError("scan requires at least one file.")
     if any(path.startswith(("http://", "https://")) for path in positionals):
         raise ValueError("Live URLs use the maintained browser runner: npx @axe-core/cli <url>")
-    reports = [scan_source(pathlib.Path(path).read_text(), target=path, profile=options["profile"]) for path in positionals]
+    reports = [scan_source(pathlib.Path(path).read_text(), target=path, profile=options["profile"], fragment=options["fragment"]) for path in positionals]
     if len(reports) == 1:
         return reports[0]
 
@@ -105,8 +134,8 @@ def _readability(positionals, stdin):
     analysis = analyze_readable_text(text)
     findings = []
     if analysis["fleschKincaidGrade"] > 9:
-        findings.append(item("readability-english", f"The English-specific estimate is grade {analysis['fleschKincaidGrade']}.", classification="advisory", certainty="potential", severity="warning", evidence="computed", wcag=["3.1.5"], remediation="Shorten sentences, explain specialist terms, and test the revised content with readers.", verification="Treat the score as a writing clue; test comprehension with the intended audience."))
-    manual = [item("readability-comprehension", f"English heuristic: {analysis['words']} words, grade {analysis['fleschKincaidGrade']}, reading ease {analysis['fleschReadingEase']}.", classification="advisory", certainty="manual", severity="info", evidence="human", remediation="Revise for the audience’s vocabulary, context, and task, not a target score alone.", verification="Test understanding and task completion with representative readers.")]
+        findings.append(item("readability-english", f"The English-specific estimate is grade {_number(analysis['fleschKincaidGrade'])}.", classification="advisory", certainty="potential", severity="warning", evidence="computed", wcag=["3.1.5"], remediation="Shorten sentences, explain specialist terms, and test the revised content with readers.", verification="Treat the score as a writing clue; test comprehension with the intended audience."))
+    manual = [item("readability-comprehension", f"English heuristic: {analysis['words']} words, grade {_number(analysis['fleschKincaidGrade'])}, reading ease {_number(analysis['fleschReadingEase'])}.", classification="advisory", certainty="manual", severity="info", evidence="human", remediation="Revise for the audience’s vocabulary, context, and task, not a target score alone.", verification="Test understanding and task completion with representative readers.")]
     return create_report("stdin" if path == "-" else "text", path, findings, manual)
 
 
@@ -145,7 +174,8 @@ def execute(args, stdin=""):
 
 def main():
     # Standard input is read only when a command asks for it with "-".
-    stdin = sys.stdin.read() if "-" in sys.argv[1:] and not sys.stdin.isatty() else ""
+    # Only readability takes "-"; any other command must not wait on an open pipe.
+    stdin = sys.stdin.read() if sys.argv[1:2] == ["readability"] and "-" in sys.argv[2:] and not sys.stdin.isatty() else ""
     code, stdout, stderr = execute(sys.argv[1:], stdin)
     if stdout:
         sys.stdout.write(stdout)
