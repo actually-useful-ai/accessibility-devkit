@@ -49,6 +49,8 @@
     "unminified",
     "WCAG",
     "Ollama",
-    "huggingface"
+    "huggingface",
+    "greyscale",
+    "focusability"
   ]
 }

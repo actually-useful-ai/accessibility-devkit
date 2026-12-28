@@ -30,9 +30,9 @@ import { simulateColorVisionDeficiency } from '@accessibility-devkit/accommodati
 simulateColorVisionDeficiency('#ff6347', 'deuteranopia');
 ```
 
-I use `protanopia`, `deuteranopia`, `tritanopia`, or `achromatopsia` for design review. These simulations do not represent CVI, low vision, photophobia, or an individual's perception.
+Supported simulations are `protanopia`, `deuteranopia`, `tritanopia`, and `achromatopsia`. Simulation is a design-review aid. It does not model CVI, low vision, photophobia, or an individual's perception.
 
-I convert sRGB colors to linear light before applying the simulation, then convert back to sRGB. I retain the existing transforms with fractional precision until the final hex rounding. This corrects the previously dark results and preserves all 256 grey shades, including black and white.
+Colors are converted from sRGB to linear light before the transform and back afterwards. Versions through 1.1.2 applied it to sRGB values directly, so saturated colors came out too dark (pure red in greyscale was `#363636`; it is now `#7f7f7f`). Greys, black, and white are unchanged.
 
 ## Typography preferences
 
@@ -46,7 +46,7 @@ const restore = applyTypographyPreference(article, {
 });
 ```
 
-I choose values with the person using the page; there is no universal dyslexia typeface or spacing preset. I call `restore()` to put back the previous inline values, including any `!important` priorities.
+There is no universal dyslexia typeface or spacing preset. Values come from the caller or person; `restore()` puts back the previous inline values, including any `!important` priority.
 
 ## Text-spacing test
 

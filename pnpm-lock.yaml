@@ -53,9 +53,6 @@ importers:
       '@accessibility-devkit/core':
         specifier: 1.1.2
         version: link:../core
-      '@bjornlu/colorblind':
-        specifier: 1.0.3
-        version: 1.0.3
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -164,9 +161,6 @@ importers:
         version: 26.6.12
 
 packages:
-
-  '@bjornlu/colorblind@1.0.3':
-    resolution: {integrity: sha512-RG9W0BuFib5xN19R4U1dFK7s26+UPiJqHdwqawpvH7sywXJ6zc37onPpRpnFP0aNuKLhhmuitqPAXxLxOA+HgQ==}
 
   '@cacheable/memory@2.2.2':
     resolution: {integrity: sha512-3hVfIqv0zB6W6TmFQS/O5qJY5G/PHpIFWn97VJso4m/GhjQra3X5Pwr7ST1e2QH5I0XBVCY55IK4ZvaP/HO1qw==}
@@ -2522,8 +2516,6 @@ packages:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
-
-  '@bjornlu/colorblind@1.0.3': {}
 
   '@cacheable/memory@2.2.2':
     dependencies:

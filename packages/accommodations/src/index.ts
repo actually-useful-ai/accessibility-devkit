@@ -18,10 +18,10 @@ export {
 /** Supported color-vision simulations. */
 export type ColorVisionDeficiency = 'protanopia' | 'deuteranopia' | 'tritanopia' | 'achromatopsia';
 
-// Compose the LMS transforms from @bjornlu/colorblind 1.0.3 into linear RGB.
-// Its simulate() rounds both input and output to bytes, losing dark colors
-// before the sRGB conversion. Keep fractions until the final hex conversion.
-// Each row sums to one so neutral shades remain neutral.
+// Coefficients derived from the LMS transforms of @bjornlu/colorblind 1.0.3
+// (MIT). They describe linear light, so channels are converted from sRGB
+// first and back afterwards; applied to sRGB values directly, saturated
+// colors come out far too dark. Each row sums to one, so greys stay grey.
 const SIMULATION_MATRICES: Record<ColorVisionDeficiency, readonly (readonly number[])[]> = {
   protanopia: [
     [0.17055699, 0.82944301, 0],
