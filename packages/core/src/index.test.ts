@@ -104,6 +104,15 @@ describe('limits the helpers must not paper over', () => {
   });
 });
 
+describe('sentences that end inside a quote', () => {
+  it('counts a sentence that ends with a closing quote or bracket', () => {
+    expect(analyzeReadableText('He said "stop." Then he left.').sentences).toBe(2);
+    expect(analyzeReadableText('It works (mostly.) Try it.').sentences).toBe(2);
+    expect(analyzeReadableText('Dr. Smith paid 3.14 dollars. Then he left.').sentences).toBe(2);
+    expect(analyzeReadableText('Use e.g. short words. Keep it clear.').sentences).toBe(2);
+  });
+});
+
 describe('assessTimeLimit input', () => {
   it('refuses a policy whose flags are not true or false', () => {
     expect(() => assessTimeLimit({ canDisable: 'false' } as never)).toThrow(TypeError);

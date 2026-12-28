@@ -94,10 +94,26 @@ export function findNearestPassingColor(
 }
 
 function splitEnglishSentences(text: string): string[] {
-  return text
-    .split(/[.!?]+(?:\s|$)/)
-    .map((sentence) => sentence.trim())
-    .filter(Boolean);
+  const sentences: string[] = [];
+  let start = 0;
+  // A closing quote or bracket after the full stop still ends the sentence.
+  for (const match of text.matchAll(/([.!?]+)(["'\u201d\u2019)\]}]*)(?:\s+|$)/g)) {
+    const before = text.slice(start, match.index);
+    const end = match.index + match[0].length;
+    // "Dr. Smith" and "e.g. this" hold a full stop and a space mid-sentence.
+    if (
+      match[1] === '.' &&
+      match[2] === '' &&
+      end < text.length &&
+      /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.)+[A-Za-z])$/i.test(before)
+    ) {
+      continue;
+    }
+    sentences.push(before.trim());
+    start = end;
+  }
+  sentences.push(text.slice(start).trim());
+  return sentences.filter(Boolean);
 }
 
 function splitEnglishWords(text: string): string[] {

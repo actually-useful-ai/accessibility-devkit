@@ -59,6 +59,14 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(assess_time_limit({"limitMs": twenty_hours})["status"], "fails")
 
 
+class SentenceTests(unittest.TestCase):
+    def test_counts_a_sentence_that_ends_inside_a_quote(self):
+        self.assertEqual(analyze_readable_text('He said "stop." Then he left.')["sentences"], 2)
+        self.assertEqual(analyze_readable_text("It works (mostly.) Try it.")["sentences"], 2)
+        self.assertEqual(analyze_readable_text("Dr. Smith paid 3.14 dollars. Then he left.")["sentences"], 2)
+        self.assertEqual(analyze_readable_text("Use e.g. short words. Keep it clear.")["sentences"], 2)
+
+
 class TimeLimitInputTests(unittest.TestCase):
     def test_refuses_flags_that_are_not_true_or_false(self):
         with self.assertRaises(TypeError):

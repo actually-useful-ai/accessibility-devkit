@@ -77,9 +77,28 @@ def _round_two(value):
     return math.floor(value * 100 + 0.5) / 100
 
 
+_SENTENCE_END = re.compile("([.!?]+)([\"'\u201d\u2019)\\]}]*)(?:\\s+|$)")
+_MID_SENTENCE_STOP = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.)+[A-Za-z])$", re.IGNORECASE)
+
+
+def _split_english_sentences(text):
+    sentences = []
+    start = 0
+    # A closing quote or bracket after the full stop still ends the sentence.
+    for match in _SENTENCE_END.finditer(text):
+        before = text[start:match.start()]
+        # "Dr. Smith" and "e.g. this" hold a full stop and a space mid-sentence.
+        if match.group(1) == "." and not match.group(2) and match.end() < len(text) and _MID_SENTENCE_STOP.search(before):
+            continue
+        sentences.append(before.strip())
+        start = match.end()
+    sentences.append(text[start:].strip())
+    return [sentence for sentence in sentences if sentence]
+
+
 def analyze_readable_text(text):
     words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", text)
-    sentence_parts = [part.strip() for part in re.split(r"[.!?]+(?:\s|$)", text) if part.strip()]
+    sentence_parts = _split_english_sentences(text)
     sentence_count = max(len(sentence_parts), 1 if text.strip() else 0)
     word_count = len(words)
     base = {"language": "en", "method": "english-heuristic", "sentences": sentence_count, "words": word_count}

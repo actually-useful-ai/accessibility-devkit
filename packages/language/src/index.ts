@@ -76,12 +76,7 @@ export type ReadabilityScores = ReadableTextAnalysis;
  * ```
  */
 export function readabilityScores(text: string): ReadabilityScores {
-  // Supply the shared scorer with explicit sentence boundaries. Replacing
-  // internal punctuation leaves its word, letter and syllable counts intact.
-  const normalized = splitSentences(text)
-    .map((sentence) => sentence.replace(/[.!?]/g, ','))
-    .join('. ');
-  return analyzeReadableText(normalized || text);
+  return analyzeReadableText(text);
 }
 
 /** A coarse reading-difficulty band. */
