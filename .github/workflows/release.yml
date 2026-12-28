@@ -15,7 +15,22 @@ permissions:
   contents: read
 
 jobs:
+  versions:
+    name: Tag matches every version declaration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/check-versions.mjs "$RELEASE_TAG"
+        env:
+          RELEASE_TAG: ${{ inputs.ref || github.ref_name }}
+
   verify:
+    needs: versions
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ inputs.ref || github.ref }}

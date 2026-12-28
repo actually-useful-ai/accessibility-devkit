@@ -162,13 +162,14 @@ test('publishes dual module metadata for every package when releases begin', asy
     assert.equal(packageManifest.module, './dist/index.mjs');
     assert.deepEqual(packageManifest.exports, {
       '.': {
-        types: './dist/index.d.ts',
-        import: './dist/index.mjs',
-        require: './dist/index.js',
+        // Each entry carries its own declarations, so an ES module consumer
+        // is not handed the CommonJS types.
+        import: { types: './dist/index.d.mts', default: './dist/index.mjs' },
+        require: { types: './dist/index.d.ts', default: './dist/index.js' },
       },
     });
     assert.deepEqual(packageManifest.publishConfig, { access: 'public', provenance: true });
-    assert.equal(packageManifest.version, '1.1.2');
+    assert.equal(packageManifest.version, packages[0].version);
     assert.ok(packageManifest.files.includes('LICENSE'));
   }
 });
