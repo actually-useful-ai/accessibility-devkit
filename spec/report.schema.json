@@ -38,8 +38,24 @@
         "manualChecks": { "type": "integer", "minimum": 0 }
       }
     },
-    "findings": { "type": "array", "items": { "$ref": "#/$defs/item" } },
-    "manualChecks": { "type": "array", "items": { "$ref": "#/$defs/item" } }
+    "findings": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          { "$ref": "#/$defs/item" },
+          { "properties": { "certainty": { "enum": ["detected", "potential"] } } }
+        ]
+      }
+    },
+    "manualChecks": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          { "$ref": "#/$defs/item" },
+          { "properties": { "certainty": { "const": "manual" } } }
+        ]
+      }
+    }
   },
   "$defs": {
     "location": {

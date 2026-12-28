@@ -4,12 +4,12 @@
 [official TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/). It connects
 over standard input/output and exposes four local tools:
 
-| Tool                  | Supplied input                               | Result                                                          |
-| --------------------- | -------------------------------------------- | --------------------------------------------------------------- |
-| `scan_source`         | HTML text, optional label and review profile | Existing source report with findings and separate manual checks |
-| `check_contrast`      | Two hex colors, level and text size          | Ratio and selected threshold result                             |
-| `analyze_readability` | English text                                 | Heuristic readability scores                                    |
-| `assess_timing`       | Time-limit settings                          | Deterministic timing assessment or manual-review requirement    |
+| Tool                  | Supplied input                                                           | Result                                                          |
+| --------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| `scan_source`         | HTML text, optional label, review profile and `fragment` for a component | Existing source report with findings and separate manual checks |
+| `check_contrast`      | Two hex colors, level and text size                                      | Ratio and selected threshold result                             |
+| `analyze_readability` | English text                                                             | Heuristic readability scores                                    |
+| `assess_timing`       | Time-limit settings                                                      | Deterministic timing assessment or manual-review requirement    |
 
 This new package is available from source, separately from the ten published
 Devkit 1.1.2 packages. It is not automatically included in the installed plugin.

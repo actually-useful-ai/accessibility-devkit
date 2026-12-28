@@ -103,3 +103,12 @@ describe('limits the helpers must not paper over', () => {
     expect(() => assessTimeLimit({ limitMs: -1 })).toThrow(RangeError);
   });
 });
+
+describe('assessTimeLimit input', () => {
+  it('refuses a policy whose flags are not true or false', () => {
+    expect(() => assessTimeLimit({ canDisable: 'false' } as never)).toThrow(TypeError);
+    expect(() => assessTimeLimit(null as never)).toThrow(TypeError);
+    expect(() => assessTimeLimit({ limitMs: true } as never)).toThrow(RangeError);
+    expect(assessTimeLimit({ limitMs: null, canDisable: true } as never).status).toBe('passes');
+  });
+});

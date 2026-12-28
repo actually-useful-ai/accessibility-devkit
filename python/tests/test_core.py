@@ -59,5 +59,16 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(assess_time_limit({"limitMs": twenty_hours})["status"], "fails")
 
 
+class TimeLimitInputTests(unittest.TestCase):
+    def test_refuses_flags_that_are_not_true_or_false(self):
+        with self.assertRaises(TypeError):
+            assess_time_limit({"canDisable": "false"})
+        with self.assertRaises(TypeError):
+            assess_time_limit(None)
+        with self.assertRaises(ValueError):
+            assess_time_limit({"limitMs": True, "canDisable": True})
+        self.assertEqual(assess_time_limit({"limitMs": None, "canDisable": True})["status"], "passes")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -174,7 +174,8 @@ def execute(args, stdin=""):
 
 def main():
     # Standard input is read only when a command asks for it with "-".
-    stdin = sys.stdin.read() if "-" in sys.argv[1:] and not sys.stdin.isatty() else ""
+    # Only readability takes "-"; any other command must not wait on an open pipe.
+    stdin = sys.stdin.read() if sys.argv[1:2] == ["readability"] and "-" in sys.argv[2:] and not sys.stdin.isatty() else ""
     code, stdout, stderr = execute(sys.argv[1:], stdin)
     if stdout:
         sys.stdout.write(stdout)

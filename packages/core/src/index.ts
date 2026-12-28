@@ -205,9 +205,17 @@ export interface TimeLimitAssessment {
   reason: string;
 }
 
-function validateOptionalNonNegative(value: number | undefined, label: string): void {
-  if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+function validateOptionalNonNegative(value: unknown, label: string): void {
+  if (value === undefined || value === null) return;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     throw new RangeError(`${label} must be a finite, non-negative number.`);
+  }
+}
+
+/** A policy read from JSON can say "false" where it means false; that must not pass. */
+function validateOptionalBoolean(value: unknown, label: string): void {
+  if (value !== undefined && value !== null && typeof value !== 'boolean') {
+    throw new TypeError(`${label} must be true or false.`);
   }
 }
 
@@ -215,6 +223,12 @@ const TWENTY_HOURS_MS = 20 * 60 * 60 * 1000;
 
 /** Assess the deterministic alternatives in WCAG 2.2.1 Timing Adjustable. */
 export function assessTimeLimit(policy: TimeLimitPolicy): TimeLimitAssessment {
+  if (policy === null || typeof policy !== 'object' || Array.isArray(policy)) {
+    throw new TypeError('A time-limit policy must be an object.');
+  }
+  validateOptionalBoolean(policy.canDisable, 'canDisable');
+  validateOptionalBoolean(policy.essential, 'essential');
+  validateOptionalBoolean(policy.realTime, 'realTime');
   validateOptionalNonNegative(policy.limitMs, 'limitMs');
   validateOptionalNonNegative(policy.adjustmentMultiplier, 'adjustmentMultiplier');
   validateOptionalNonNegative(policy.warningDurationMs, 'warningDurationMs');

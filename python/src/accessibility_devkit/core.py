@@ -112,11 +112,21 @@ def exceeds_flash_frequency_limit(flashes_per_second):
 
 
 def _validate_optional_non_negative(value, label):
-    if value is not None and (not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
+    # bool is a kind of int in Python; a policy that says true for a number is malformed.
+    if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
         raise ValueError(f"{label} must be a finite, non-negative number.")
 
 
+def _validate_optional_boolean(value, label):
+    if value is not None and not isinstance(value, bool):
+        raise TypeError(f"{label} must be true or false.")
+
+
 def assess_time_limit(policy):
+    if not isinstance(policy, dict):
+        raise TypeError("A time-limit policy must be an object.")
+    for name in ("canDisable", "essential", "realTime"):
+        _validate_optional_boolean(policy.get(name), name)
     _validate_optional_non_negative(policy.get("limitMs"), "limitMs")
     _validate_optional_non_negative(policy.get("adjustmentMultiplier"), "adjustmentMultiplier")
     _validate_optional_non_negative(policy.get("warningDurationMs"), "warningDurationMs")

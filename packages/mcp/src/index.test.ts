@@ -32,7 +32,16 @@ it('initializes and calls every tool through an actual stdio child process', asy
       name: 'scan_source',
       arguments: { source, label: 'fixture' },
     });
-    expect(scan.structuredContent).toEqual(scanSource(source, { target: 'fixture' }));
+    expect(scan.structuredContent).toEqual(
+      scanSource(source, { target: 'fixture', fragment: false }),
+    );
+    const partial = await client.callTool({
+      name: 'scan_source',
+      arguments: { source: '<button>Save</button>', label: 'part', fragment: true },
+    });
+    expect((partial.structuredContent as { summary: { findings: number } }).summary.findings).toBe(
+      0,
+    );
     const contrast = await client.callTool({
       name: 'check_contrast',
       arguments: { foreground: '#000', background: '#fff' },

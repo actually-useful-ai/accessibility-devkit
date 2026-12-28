@@ -33,12 +33,20 @@ export function createAccessibilityServer(): McpServer {
         source: z.string().min(1).max(128_000),
         label: z.string().min(1).max(200).default('supplied-source'),
         profile: z.enum(['default', 'cvi', 'switch', 'all']).default('default'),
+        fragment: z
+          .boolean()
+          .default(false)
+          .describe('The source is a component or partial, not a whole page.'),
       },
       annotations,
     },
-    async ({ source, label, profile }) =>
+    async ({ source, label, profile, fragment }) =>
       result(
-        scanSource(source, { target: label, profile: profile === 'default' ? undefined : profile }),
+        scanSource(source, {
+          target: label,
+          profile: profile === 'default' ? undefined : profile,
+          fragment,
+        }),
       ),
   );
   server.registerTool(
