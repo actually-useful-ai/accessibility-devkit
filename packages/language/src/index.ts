@@ -166,7 +166,9 @@ export function annotateAbbreviations(root: HTMLElement, glossary: Record<string
   const doc = root.ownerDocument;
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
-      node.parentElement?.closest('abbr') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      node.parentElement?.closest('abbr, script, style, textarea')
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
   });
 
   const textNodes: Text[] = [];
@@ -175,15 +177,20 @@ export function annotateAbbreviations(root: HTMLElement, glossary: Record<string
   }
 
   let annotated = 0;
-  for (const textNode of textNodes) {
-    if (remaining.size === 0) break;
+  while (textNodes.length > 0 && remaining.size > 0) {
+    const textNode = textNodes.shift() as Text;
     for (const [abbr, expansion] of remaining) {
-      const pattern = new RegExp(`\\b${escapeRegExp(abbr)}\\b`);
+      // A word boundary cannot be used: it never matches after a final full
+      // stop ("U.S.") or beside letters outside ASCII.
+      const pattern = new RegExp(
+        `(^|[^\\p{L}\\p{N}_])${escapeRegExp(abbr)}(?![\\p{L}\\p{N}_])`,
+        'u',
+      );
       const match = pattern.exec(textNode.textContent ?? '');
       if (!match) continue;
 
-      const after = textNode.splitText(match.index);
-      after.splitText(abbr.length);
+      const after = textNode.splitText(match.index + match[1].length);
+      const rest = after.splitText(abbr.length);
       const abbrEl = doc.createElement('abbr');
       abbrEl.title = expansion;
       abbrEl.textContent = abbr;
@@ -191,7 +198,9 @@ export function annotateAbbreviations(root: HTMLElement, glossary: Record<string
 
       remaining.delete(abbr);
       annotated += 1;
-      break; // this text node has been split; move to the next one
+      // Other terms may sit before or after this one in the same text.
+      textNodes.unshift(textNode, rest);
+      break;
     }
   }
 
