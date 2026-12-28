@@ -155,6 +155,37 @@ describe('field memory (redundant entry)', () => {
     expect(JSON.parse(store.getItem('pay')!)).toEqual({ name: 'Ada' });
   });
 
+  it('keeps out password fields added or swapped after setup, and fields marked off', () => {
+    const store = memoryStore();
+    document.body.innerHTML = `
+      <form>
+        <input name="name" value="Ada" />
+        <input name="pin" type="password" value="1234" />
+        <div data-field-memory="off"><input name="answer" value="first pet" /></div>
+      </form>
+    `;
+    const form = document.querySelector('form')!;
+    const memory = createFieldMemory(form, { storageKey: 'late', storage: store });
+
+    // Added later as a password, then switched to text before anything was typed.
+    const late = document.createElement('input');
+    late.name = 'passphrase';
+    late.type = 'password';
+    late.value = 'hunter2';
+    form.appendChild(late);
+    late.type = 'text';
+
+    // Replaced by a text input with the same name, as some frameworks do.
+    const swap = document.createElement('input');
+    swap.name = 'pin';
+    swap.value = '1234';
+    form.querySelector('[name="pin"]')!.replaceWith(swap);
+
+    memory.save();
+    expect(JSON.parse(store.getItem('late')!)).toEqual({ name: 'Ada' });
+    memory.stop();
+  });
+
   it('restores the other fields when the form has a file input', () => {
     const store = memoryStore();
     store.setItem('f', JSON.stringify({ upload: 'C:\\fakepath\\a.txt', name: 'Ada' }));

@@ -44,7 +44,7 @@ assessTimeLimit({ warningDurationMs: 20_000, extensionCount: 10 });
 
 ### createFieldMemory
 
-Remembers what a person entered and restores it, so information already provided in a process is not requested again. Checkboxes, radio buttons and selects are restored along with text. Secrets are never persisted: password fields (also after a "show password" control switches them to text), fields whose `autocomplete` marks a password, one-time code or payment card detail, and hidden and file inputs.
+Remembers what a person entered and restores it, so information already provided in a process is not requested again. Checkboxes, radio buttons and selects are restored along with text. Secrets are never persisted: password fields (also after a "show password" control switches them to text), fields whose `autocomplete` marks a password, one-time code or payment card detail, and hidden and file inputs. Add `data-field-memory="off"` to any other field, or to an element around several, to keep it out of storage too.
 
 ```ts
 import { createFieldMemory } from '@accessibility-devkit/cognitive';

@@ -199,7 +199,9 @@ type RememberedField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElemen
  *
  * Secrets are never stored: password fields (including one switched to text by
  * a "show password" control), fields whose `autocomplete` marks a password,
- * one-time code or payment card detail, and hidden and file inputs.
+ * one-time code or payment card detail, and hidden and file inputs. Mark any
+ * other field, or a wrapper around several, with `data-field-memory="off"` to
+ * keep it out of storage as well.
  *
  * @param form - The form whose named fields should be remembered
  * @param options - Storage key and backing store
@@ -218,12 +220,46 @@ export function createFieldMemory(
   const storageKey = options.storageKey ?? `field-memory:${form.id || form.name || 'form'}`;
   const storage = options.storage ?? sessionStorage;
 
-  // A password field stays excluded after a "show password" control changes its type.
+  // A password field stays excluded after a "show password" control changes its
+  // type, or after a framework replaces it with a text input of the same name.
   const everPassword = new WeakSet<Element>();
+  const passwordNames = new Set<string>();
+  const markPassword = (el: Element): void => {
+    everPassword.add(el);
+    const name = el.getAttribute('name');
+    if (name) passwordNames.add(name);
+  };
+  const notePasswords = (root: ParentNode): void => {
+    root.querySelectorAll('input[type="password" i]').forEach(markPassword);
+  };
+  const absorb = (records: MutationRecord[]): void => {
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        if (record.oldValue?.toLowerCase() === 'password') markPassword(record.target as Element);
+      } else {
+        record.addedNodes.forEach((node) => {
+          if (!(node instanceof Element)) return;
+          if (node.matches('input[type="password" i]')) markPassword(node);
+          notePasswords(node);
+        });
+      }
+    }
+  };
+  // Watches for password fields that are added, or switched to text, after setup.
+  const observer = typeof MutationObserver === 'function' ? new MutationObserver(absorb) : null;
+  observer?.observe(form, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['type'],
+    attributeOldValue: true,
+  });
+  notePasswords(form);
 
   const isSecret = (el: RememberedField): boolean => {
-    if (el.type === 'password') everPassword.add(el);
-    if (everPassword.has(el)) return true;
+    if (el.type === 'password') markPassword(el);
+    if (everPassword.has(el) || passwordNames.has(el.name)) return true;
+    if (el.closest('[data-field-memory="off"]')) return true;
     const tokens = (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
     return tokens.some((token) => SECRET_AUTOCOMPLETE.has(token));
   };
@@ -234,6 +270,7 @@ export function createFieldMemory(
     ).filter((el) => !isSecret(el) && !UNREMEMBERED_TYPES.has(el.type));
 
   const save = (): void => {
+    if (observer) absorb(observer.takeRecords());
     const values: Record<string, string | string[]> = {};
     for (const field of fields()) {
       if (field instanceof HTMLInputElement && field.type === 'checkbox') {
@@ -285,7 +322,6 @@ export function createFieldMemory(
 
   const onInput = (): void => save();
 
-  fields(); // note which fields are passwords before anything can change their type
   restore();
   form.addEventListener('input', onInput);
   form.addEventListener('change', onInput);
@@ -294,6 +330,7 @@ export function createFieldMemory(
     save,
     clear: () => storage.removeItem(storageKey),
     stop: () => {
+      observer?.disconnect();
       form.removeEventListener('input', onInput);
       form.removeEventListener('change', onInput);
     },
