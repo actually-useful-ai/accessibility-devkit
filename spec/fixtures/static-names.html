@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Names and labels scanner fixture</title>
+    <script>
+      const template = '<img src="built-later.png">';
+    </script>
+  </head>
+  <body>
+    <main>
+      <h1>Names</h1>
+      <!-- <img src="removed.png"> <input name="removed" /> -->
+      <a href="/"><img src="logo.png" alt="Home" /></a>
+      <a href="/pricing" aria-label="Read more about pricing">Read more</a>
+      <a href="/empty"></a>
+
+      <img src="chart.png" data-rule="a > b" alt="Chart" />
+      <img src="unnamed.png" data-rule="a < b" />
+      <img src="logo.png" aria-label="Company logo" />
+      <img src="swirl.png" role="presentation" />
+      <input type="image" src="go.png" />
+      <map name="regions"><area href="/north" /><area href="/south" alt="South" /></map>
+
+      <form>
+        <label>Email <input name="email" type="email" /></label>
+        <label for="empty-label"></label>
+        <input id="empty-label" name="city" />
+        <input name="phone" aria-labelledby="no-such-id" />
+        <span id="hint">Shown on your profile</span>
+        <input name="nickname" aria-labelledby="hint" />
+        <label for="plan">Plan</label>
+        <select id="plan" name="plan">
+          <option>Free</option>
+        </select>
+        <p id="plan">A second element reuses the id the label points at.</p>
+      </form>
+    </main>
+  </body>
+</html>

@@ -150,24 +150,26 @@ function output(value: AccessibilityReport, format: OutputFormat): string {
 }
 
 function mergeScans(reports: AccessibilityReport[], paths: string[]): AccessibilityReport {
-  const findings = reports.flatMap((entry, reportIndex) =>
-    entry.findings.map((finding) => ({
-      ...finding,
-      location: finding.location
+  // Every item that points at a place in a file also says which file.
+  const withPath = (items: ReportItem[], reportIndex: number): ReportItem[] =>
+    items.map((entry) => ({
+      ...entry,
+      location: entry.location
         ? {
-            ...finding.location,
-            excerpt: `${paths[reportIndex]}: ${finding.location.excerpt ?? ''}`.trim(),
+            ...entry.location,
+            excerpt: `${paths[reportIndex]}: ${entry.location.excerpt ?? ''}`.trim(),
           }
         : null,
-    })),
-  );
-  const seenManual = new Set<string>();
+    }));
+  const findings = reports.flatMap((entry, index) => withPath(entry.findings, index));
+  // Checks that apply to a whole page are listed once, not once per file.
+  const seenGlobal = new Set<string>();
   const manualChecks = reports
-    .flatMap((entry) => entry.manualChecks)
+    .flatMap((entry, index) => withPath(entry.manualChecks, index))
     .filter((check) => {
-      const key = `${check.ruleId}:${check.location?.line ?? 'global'}:${check.location?.excerpt ?? ''}`;
-      if (seenManual.has(key)) return false;
-      seenManual.add(key);
+      if (check.location) return true;
+      if (seenGlobal.has(check.ruleId)) return false;
+      seenGlobal.add(check.ruleId);
       return true;
     });
   return report('node', { kind: 'file', value: paths.join(', ') }, findings, manualChecks);

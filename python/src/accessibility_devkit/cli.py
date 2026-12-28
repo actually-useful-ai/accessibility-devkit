@@ -55,15 +55,29 @@ def _scan(positionals, options):
     reports = [scan_source(pathlib.Path(path).read_text(), target=path, profile=options["profile"]) for path in positionals]
     if len(reports) == 1:
         return reports[0]
-    findings = [finding for report in reports for finding in report["findings"]]
+
+    def with_path(entries, path):
+        # Every item that points at a place in a file also says which file.
+        located = []
+        for entry in entries:
+            location = entry.get("location")
+            if location:
+                excerpt = f"{path}: {location.get('excerpt') or ''}".strip()
+                entry = {**entry, "location": {**location, "excerpt": excerpt}}
+            located.append(entry)
+        return located
+
+    findings = [finding for path, report in zip(positionals, reports) for finding in with_path(report["findings"], path)]
     manual = []
-    seen = set()
-    for report in reports:
-        for check in report["manualChecks"]:
-            key = (check["ruleId"], json.dumps(check.get("location"), sort_keys=True))
-            if key not in seen:
-                seen.add(key)
-                manual.append(check)
+    seen_global = set()
+    for path, report in zip(positionals, reports):
+        for check in with_path(report["manualChecks"], path):
+            # Checks that apply to a whole page are listed once, not once per file.
+            if not check.get("location"):
+                if check["ruleId"] in seen_global:
+                    continue
+                seen_global.add(check["ruleId"])
+            manual.append(check)
     return create_report("file", ", ".join(positionals), findings, manual)
 
 
@@ -125,7 +139,8 @@ def execute(args, stdin=""):
 
 
 def main():
-    stdin = "" if sys.stdin.isatty() else sys.stdin.read()
+    # Standard input is read only when a command asks for it with "-".
+    stdin = sys.stdin.read() if "-" in sys.argv[1:] and not sys.stdin.isatty() else ""
     code, stdout, stderr = execute(sys.argv[1:], stdin)
     if stdout:
         sys.stdout.write(stdout)

@@ -6,7 +6,13 @@ import re
 from .report import create_report, item
 
 
-TAG_PATTERN = re.compile(r"<([a-zA-Z][\w:-]*)(\s[^<>]*?)?\s*/?>")
+# Quoted attribute values may contain angle brackets.
+TAG_PATTERN = re.compile(r"<([a-zA-Z][\w:-]*)((?:\s(?:\"[^\"]*\"|'[^']*'|[^\"'<>])*)?)/?>")
+NON_MARKUP_PATTERN = re.compile(r"<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?</\1\s*>", re.IGNORECASE)
+ANY_TAG_PATTERN = re.compile(r"</?[a-zA-Z](?:\"[^\"]*\"|'[^']*'|[^\"'<>])*>")
+NESTED_VALUE_PATTERN = re.compile(r"<(select|textarea)\b[\s\S]*?</\1\s*>", re.IGNORECASE)
+ID_REFERENCE_ATTRIBUTES = ("for", "headers", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-details", "aria-errormessage", "aria-activedescendant")
+LABELABLE = ("input", "select", "textarea", "button", "meter", "output", "progress")
 ATTR_PATTERN = re.compile(r"([^\s=/>]+)(?:\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+)))?")
 
 
@@ -29,10 +35,39 @@ def _tags(source):
             "name": match.group(1).lower(),
             "attributes": _attributes(match.group(2) or ""),
             "index": match.start(),
+            "end": match.end(),
             "location": _location(source, match.start(), match.group(0)),
         }
         for match in TAG_PATTERN.finditer(source)
     ]
+
+
+def _mask_non_markup(source):
+    """Blank comments, scripts, and styles while keeping every offset and line number."""
+    return NON_MARKUP_PATTERN.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), source)
+
+
+def _stripped_text(fragment):
+    return re.sub(r"\s+", " ", ANY_TAG_PATTERN.sub(" ", fragment)).strip()
+
+
+def _elements_named(source, tags, name):
+    """Each element of one name, from its opening tag to the next closing tag of that name."""
+    closing = re.compile(rf"</{name}\s*>", re.IGNORECASE)
+    elements = []
+    for tag in tags:
+        if tag["name"] != name:
+            continue
+        close = closing.search(source, tag["end"])
+        if close:
+            elements.append({"tag": tag, "contentEnd": close.start(), "end": close.end()})
+    return elements
+
+
+def _alternatives_in(tags, start, end):
+    """The text alternatives of images and labelled elements between two offsets."""
+    inside = (tag["attributes"] for tag in tags if start <= tag["index"] < end)
+    return " ".join(attrs.get("aria-label", "").strip() or attrs.get("alt", "").strip() for attrs in inside).strip()
 
 
 def _manual_baseline():
@@ -154,6 +189,7 @@ def _profile_checks(profile):
 
 
 def scan_source(source, target, profile=None):
+    source = _mask_non_markup(source)
     tags = _tags(source)
     findings = []
     manual = _manual_baseline()
@@ -161,30 +197,74 @@ def scan_source(source, target, profile=None):
     if not html or not html["attributes"].get("lang", "").strip():
         findings.append(item("document-language", "The document does not declare a default language.", wcag=["3.1.1"], location=html["location"] if html else {"line": 1, "column": 1}, remediation="Add a valid lang attribute to the html element.", verification="Inspect the accessibility tree and confirm language changes are also marked."))
 
+    all_ids = {tag["attributes"]["id"] for tag in tags if tag["attributes"].get("id")}
+    referenced_ids = {reference for tag in tags for name in ID_REFERENCE_ATTRIBUTES for reference in tag["attributes"].get(name, "").split()}
+
+    def labelled_by(attrs):
+        return any(reference in all_ids for reference in attrs.get("aria-labelledby", "").split())
+
+    def named_by_attribute(attrs):
+        """A name from aria-label, an aria-labelledby that points at something, or title."""
+        return bool(attrs.get("aria-label", "").strip() or labelled_by(attrs) or attrs.get("title", "").strip())
+
     ids = {}
     for tag in tags:
         identifier = tag["attributes"].get("id")
         if not identifier:
             continue
         if identifier in ids:
+            # A repeated id breaks a name or relationship only when something refers to it.
+            referenced = identifier in referenced_ids
             quoted_identifier = json.dumps(identifier)
-            findings.append(item("duplicate-id", f"The id {quoted_identifier} is used more than once.", wcag=["1.3.1", "4.1.2"], location=tag["location"], remediation="Give each relationship target a unique id and update its references.", verification=f"Confirm every reference to {quoted_identifier} resolves to one intended element."))
+            findings.append(item("duplicate-id", f"The id {quoted_identifier} is used more than once.", classification="normative" if referenced else "advisory", severity="error" if referenced else "warning", wcag=["1.3.1", "4.1.2"] if referenced else [], location=tag["location"], remediation="Give each relationship target a unique id and update its references.", verification=f"Confirm every reference to {quoted_identifier} resolves to one intended element."))
         else:
             ids[identifier] = tag
 
-    for tag in (candidate for candidate in tags if candidate["name"] == "img"):
-        attrs = tag["attributes"]
+    for tag in tags:
+        name, attrs = tag["name"], tag["attributes"]
+        if name == "img":
+            kind = "image"
+        elif name == "input" and attrs.get("type", "").lower() == "image":
+            kind = "image button"
+        elif name == "area" and "href" in attrs:
+            kind = "image map area"
+        else:
+            continue
         if "alt" not in attrs:
-            findings.append(item("image-alt-missing", "An image has no alt attribute.", wcag=["1.1.1"], location=tag["location"], remediation='Add contextual alternative text, or alt="" when the image is intentionally decorative.', verification="Review the image in context and confirm the accessible name communicates its purpose."))
-        elif not attrs["alt"].strip():
+            if named_by_attribute(attrs):
+                continue
+            hidden = attrs.get("role", "").lower() in ("none", "presentation") or attrs.get("aria-hidden", "").lower() == "true"
+            if name == "img" and hidden:
+                continue
+            message = "An image has no alt attribute." if kind == "image" else f"An {kind} has no alt attribute or other text alternative."
+            findings.append(item("image-alt-missing", message, wcag=["1.1.1"], location=tag["location"], remediation='Add contextual alternative text, or alt="" when the image is intentionally decorative.', verification="Review the image in context and confirm the accessible name communicates its purpose."))
+        elif name == "img" and not attrs["alt"].strip():
             manual.append(item("image-alt-empty-context", "An image uses empty alternative text; that can be correct only when its content is redundant or decorative.", certainty="manual", severity="info", evidence="human", wcag=["1.1.1"], location=tag["location"], remediation='Keep alt="" for decorative images; otherwise provide concise contextual alternative text.', verification="Review adjacent content and the task with images unavailable."))
 
-    label_fors = {tag["attributes"]["for"] for tag in tags if tag["name"] == "label" and tag["attributes"].get("for")}
+    def labelable(tag):
+        return tag["name"] in LABELABLE and not (tag["name"] == "input" and tag["attributes"].get("type", "").lower() == "hidden")
+
+    label_fors = set()
+    wrapped_controls = set()
+    for label in _elements_named(source, tags, "label"):
+        start, end = label["tag"]["end"], label["contentEnd"]
+        # Option text and a textarea's own value are not label text.
+        content = NESTED_VALUE_PATTERN.sub(" ", source[start:end])
+        # An empty label gives the control no name.
+        if not _stripped_text(content) and not _alternatives_in(tags, start, end):
+            continue
+        if label["tag"]["attributes"].get("for"):
+            label_fors.add(label["tag"]["attributes"]["for"])
+        else:
+            # Without a for attribute, a label names the first control inside it.
+            first = next((tag for tag in tags if start <= tag["index"] < end and labelable(tag)), None)
+            if first:
+                wrapped_controls.add(first["index"])
     for tag in (candidate for candidate in tags if candidate["name"] in ("input", "select", "textarea")):
         attrs = tag["attributes"]
-        if attrs.get("type", "text").lower() in ("hidden", "button", "submit", "reset", "image"):
+        if (attrs.get("type") or "text").lower() in ("hidden", "button", "submit", "reset", "image"):
             continue
-        named = (attrs.get("id") in label_fors) or any(attrs.get(key, "").strip() for key in ("aria-label", "aria-labelledby", "title"))
+        named = (attrs.get("id") in label_fors) or tag["index"] in wrapped_controls or named_by_attribute(attrs)
         if not named:
             findings.append(item("form-label", "A form control has no source-visible label or accessible-name reference.", certainty="potential", wcag=["1.3.1", "3.3.2", "4.1.2"], location=tag["location"], remediation="Associate a visible label with the control and preserve its accessible name.", verification="Inspect the computed accessible name; account for labels created at runtime."))
 
@@ -204,14 +284,21 @@ def scan_source(source, target, profile=None):
             findings.append(item("heading-order", f"Heading level jumps from h{previous_heading} to h{level}.", classification="advisory", certainty="potential", severity="warning", wcag=["1.3.1", "2.4.6"], location=tag["location"], remediation="Use heading levels that reflect the content hierarchy without skipping a parent level.", verification="Review the heading outline and confirm it matches the information structure."))
         previous_heading = level
 
-    for match in re.finditer(r"<a\b[^>]*>([\s\S]*?)</a>", source, re.IGNORECASE):
-        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", match.group(1))).strip()
+    for link in _elements_named(source, tags, "a"):
+        attrs = link["tag"]["attributes"]
+        start, end = link["tag"]["end"], link["contentEnd"]
+        if labelled_by(attrs):
+            continue
+        text = attrs.get("aria-label", "").strip() or _stripped_text(source[start:end]) or _alternatives_in(tags, start, end) or attrs.get("title", "").strip()
         if not text or re.fullmatch(r"click here|read more|learn more|more", text, re.IGNORECASE):
-            findings.append(item("link-purpose", "A link has empty or generic source-visible text.", certainty="potential", severity="warning", wcag=["2.4.4"], location=_location(source, match.start(), source[match.start():match.start() + 120]), remediation="Write link text that identifies the destination or action in context.", verification="Review the computed accessible name and a links-only list."))
+            index = link["tag"]["index"]
+            findings.append(item("link-purpose", "A link has empty or generic source-visible text.", certainty="potential", severity="warning", wcag=["2.4.4"], location=_location(source, index, source[index:index + 120]), remediation="Write link text that identifies the destination or action in context.", verification="Review the computed accessible name and a links-only list."))
 
-    for match in re.finditer(r"<table\b[^>]*>([\s\S]*?)</table>", source, re.IGNORECASE):
-        if not re.search(r"<th\b", match.group(1), re.IGNORECASE):
-            manual.append(item("table-headers-context", "A table has no source-visible header cells; determine whether it presents data or is only layout.", certainty="manual", severity="info", evidence="human", wcag=["1.3.1"], location=_location(source, match.start(), match.group(0)[:120]), remediation="For data tables, add correctly scoped headers and a useful caption when needed.", verification="Navigate the table by row and column with a screen reader."))
+    for table in _elements_named(source, tags, "table"):
+        start, end = table["tag"]["end"], table["contentEnd"]
+        if not any(tag["name"] == "th" and start <= tag["index"] < end for tag in tags):
+            index = table["tag"]["index"]
+            manual.append(item("table-headers-context", "A table has no source-visible header cells; determine whether it presents data or is only layout.", certainty="manual", severity="info", evidence="human", wcag=["1.3.1"], location=_location(source, index, source[index:min(table["end"], index + 120)]), remediation="For data tables, add correctly scoped headers and a useful caption when needed.", verification="Navigate the table by row and column with a screen reader."))
 
     for tag in tags:
         attrs = tag["attributes"]

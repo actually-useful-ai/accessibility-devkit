@@ -73,3 +73,96 @@ describe('static scanning', () => {
     expect(JSON.stringify(report)).not.toMatch(/CVI.safe|10:1/i);
   });
 });
+
+describe('names and labels', () => {
+  const page = (body: string): string => `<html lang="en"><body>${body}</body></html>`;
+  const rules = (body: string): string[] =>
+    ruleIds(scanSource(page(body), { target: 'page.html' }).findings);
+
+  it('accepts a control wrapped in its label, but only the first one', () => {
+    expect(rules('<label>Email <input name="email"></label>')).toEqual([]);
+    expect(rules('<label>Country <select name="c"><option>US</option></select></label>')).toEqual(
+      [],
+    );
+    expect(rules('<label>Name <input name="a"><input name="b"></label>')).toEqual(['form-label']);
+    // Option text is the control's value, not a label.
+    expect(rules('<label><select name="c"><option>US</option></select></label>')).toEqual([
+      'form-label',
+    ]);
+  });
+
+  it('does not count an empty label or a reference to nothing as a name', () => {
+    expect(rules('<label for="q"></label><input id="q">')).toEqual(['form-label']);
+    expect(rules('<input aria-labelledby="missing">')).toEqual(['form-label']);
+    expect(rules('<span id="hint">Search</span><input aria-labelledby="hint">')).toEqual([]);
+    expect(rules('<label for="q"><img src="s.png" alt="Search"></label><input id="q">')).toEqual(
+      [],
+    );
+  });
+
+  it('reports image buttons and image map areas without a text alternative', () => {
+    expect(rules('<input type="image" src="go.png">')).toEqual(['image-alt-missing']);
+    expect(rules('<area href="/a">')).toEqual(['image-alt-missing']);
+    expect(rules('<input type="image" src="go.png" alt="Go"><area href="/a" alt="A">')).toEqual([]);
+    expect(rules('<input type="image" src="go.png" aria-label="Go">')).toEqual([]);
+  });
+
+  it('does not report an image that is named or hidden another way', () => {
+    for (const attribute of [
+      'aria-label="Logo"',
+      'title="Logo"',
+      'role="presentation"',
+      'role="none"',
+      'aria-hidden="true"',
+    ]) {
+      expect(rules(`<img src="x.png" ${attribute}>`), attribute).toEqual([]);
+    }
+    expect(rules('<span id="n">Logo</span><img src="x.png" aria-labelledby="n">')).toEqual([]);
+    expect(rules('<img src="x.png" aria-labelledby="missing">')).toEqual(['image-alt-missing']);
+    expect(rules('<img src="x.png" aria-label=" ">')).toEqual(['image-alt-missing']);
+  });
+
+  it('reads quoted attribute values that contain angle brackets', () => {
+    expect(rules('<img data-rule="a > b" src="x.png" alt="Chart">')).toEqual([]);
+    expect(rules('<img data-rule="a < b" src="x.png">')).toEqual(['image-alt-missing']);
+  });
+
+  it('ignores comments, scripts and styles', () => {
+    expect(rules('<!-- <img src="old.png"> --><p>Text</p>')).toEqual([]);
+    expect(rules('<script>const t = \'<img src="x.png">\';</script>')).toEqual([]);
+    expect(rules('<style>/* <input> */</style>')).toEqual([]);
+    expect(rules('<!-- <label for="q">Search</label> --><input id="q">')).toEqual(['form-label']);
+
+    const report = scanSource(page('<!--\n\n-->\n<img src="x.png">'), { target: 'page.html' });
+    expect(report.findings[0].location).toMatchObject({ line: 4, column: 1 });
+  });
+
+  it('names a link from its image, aria-label or title', () => {
+    expect(rules('<a href="/"><img src="logo.png" alt="Home"></a>')).toEqual([]);
+    expect(rules('<a href="/p" aria-label="Read more about pricing">Read more</a>')).toEqual([]);
+    expect(rules('<a href="/p" title="Pricing"></a>')).toEqual([]);
+    expect(rules('<a href="/"><img src="logo.png" alt=""></a>')).toEqual(['link-purpose']);
+    expect(rules('<a href="/p">Read more</a>')).toEqual(['link-purpose']);
+  });
+
+  it('treats a repeated id as a failure only when something refers to it', () => {
+    const unused = scanSource(page('<p id="a">One</p><p id="a">Two</p>'), { target: 'p.html' });
+    expect(unused.findings).toHaveLength(1);
+    expect(unused.findings[0]).toMatchObject({
+      ruleId: 'duplicate-id',
+      classification: 'advisory',
+      severity: 'warning',
+      wcag: [],
+    });
+
+    const used = scanSource(page('<label for="a">Name</label><input id="a"><p id="a">Two</p>'), {
+      target: 'p.html',
+    });
+    expect(used.findings[0]).toMatchObject({
+      ruleId: 'duplicate-id',
+      classification: 'normative',
+      severity: 'error',
+      wcag: ['1.3.1', '4.1.2'],
+    });
+  });
+});

@@ -6,35 +6,36 @@ import { test } from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 const root = new URL('../../', import.meta.url);
-const fixture = new URL('spec/fixtures/static-mixed.html', root);
+const fixtures = ['static-mixed', 'static-names'].map((name) => ({
+  name,
+  path: new URL(`spec/fixtures/${name}.html`, root).pathname,
+  golden: JSON.parse(readFileSync(new URL(`spec/fixtures/${name}.expected.json`, root), 'utf8')),
+}));
 const nodeCli = new URL('packages/cli/dist/cli.mjs', root);
 const schema = JSON.parse(readFileSync(new URL('spec/report.schema.json', root), 'utf8'));
-const golden = JSON.parse(
-  readFileSync(new URL('spec/fixtures/static-mixed.expected.json', root), 'utf8'),
-);
 const pythonEnvironment = {
   ...process.env,
   PYTHONPATH: new URL('python/src', root).pathname,
 };
 
-function nodeReport(extra = []) {
+function nodeReport(fixture, extra = []) {
   const result = spawnSync(
     process.execPath,
-    [nodeCli.pathname, 'scan', fixture.pathname, '--profile', 'all', '--format', 'json', ...extra],
+    [nodeCli.pathname, 'scan', fixture.path, '--profile', 'all', '--format', 'json', ...extra],
     { encoding: 'utf8' },
   );
   assert.equal(result.status, 1, result.stderr);
   return JSON.parse(result.stdout);
 }
 
-function pythonReport(extra = []) {
+function pythonReport(fixture, extra = []) {
   const result = spawnSync(
     'python3',
     [
       '-m',
       'accessibility_devkit',
       'scan',
-      fixture.pathname,
+      fixture.path,
       '--profile',
       'all',
       '--format',
@@ -73,26 +74,38 @@ function normalized(report) {
 
 test('Node and Python reports validate against JSON Schema 2020-12', () => {
   const validate = new Ajv2020({ allErrors: true }).compile(schema);
-  for (const report of [nodeReport(), pythonReport()]) {
-    assert.equal(validate(report), true, JSON.stringify(validate.errors, null, 2));
+  for (const fixture of fixtures) {
+    for (const report of [nodeReport(fixture), pythonReport(fixture)]) {
+      assert.equal(validate(report), true, JSON.stringify(validate.errors, null, 2));
+    }
   }
 });
 
 test('Node and Python scanners emit the same findings and guidance', () => {
-  assert.deepEqual(normalized(nodeReport()), normalized(pythonReport()));
+  for (const fixture of fixtures) {
+    assert.deepEqual(
+      normalized(nodeReport(fixture)),
+      normalized(pythonReport(fixture)),
+      fixture.name,
+    );
+  }
 });
 
 test('both scanners match the checked-in golden fixture', () => {
-  for (const report of [nodeReport(), pythonReport()]) {
-    assert.deepEqual(report.summary, golden.summary);
-    assert.deepEqual(
-      report.findings.map(({ ruleId }) => ruleId),
-      golden.findings,
-    );
-    assert.deepEqual(
-      report.manualChecks.map(({ ruleId }) => ruleId),
-      golden.manualChecks,
-    );
+  for (const { golden, ...fixture } of fixtures) {
+    for (const report of [nodeReport(fixture), pythonReport(fixture)]) {
+      assert.deepEqual(report.summary, golden.summary, fixture.name);
+      assert.deepEqual(
+        report.findings.map(({ ruleId }) => ruleId),
+        golden.findings,
+        fixture.name,
+      );
+      assert.deepEqual(
+        report.manualChecks.map(({ ruleId }) => ruleId),
+        golden.manualChecks,
+        fixture.name,
+      );
+    }
   }
 });
 
@@ -110,4 +123,28 @@ test('Node and Python use the same exit codes', () => {
     });
     assert.equal(node.status, python.status, command.join(' '));
   }
+});
+
+test('a scan of several files names the file for every located item in both runtimes', () => {
+  const paths = fixtures.map(({ path }) => path);
+  const args = ['scan', ...paths, '--format', 'json'];
+  const node = JSON.parse(
+    spawnSync(process.execPath, [nodeCli.pathname, ...args], { encoding: 'utf8' }).stdout,
+  );
+  const python = JSON.parse(
+    spawnSync('python3', ['-m', 'accessibility_devkit', ...args], {
+      encoding: 'utf8',
+      env: pythonEnvironment,
+    }).stdout,
+  );
+  assert.deepEqual(normalized(node), normalized(python));
+  for (const item of [...node.findings, ...node.manualChecks]) {
+    if (!item.location) continue;
+    assert.ok(
+      paths.some((path) => item.location.excerpt.startsWith(`${path}: `)),
+      `${item.ruleId} does not name its file`,
+    );
+  }
+  const global = node.manualChecks.filter((item) => !item.location).map(({ ruleId }) => ruleId);
+  assert.equal(new Set(global).size, global.length, 'page-level checks are listed once');
 });

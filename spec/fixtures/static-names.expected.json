@@ -1,0 +1,30 @@
+{
+  "summary": {
+    "errors": 6,
+    "warnings": 1,
+    "info": 0,
+    "findings": 7,
+    "manualChecks": 10
+  },
+  "findings": [
+    "duplicate-id",
+    "image-alt-missing",
+    "image-alt-missing",
+    "image-alt-missing",
+    "form-label",
+    "form-label",
+    "link-purpose"
+  ],
+  "manualChecks": [
+    "color-only-communication",
+    "contrast-rendered",
+    "landmark-structure",
+    "cvi-individual-profile",
+    "cvi-visual-complexity",
+    "cvi-fatigue-motion",
+    "cvi-multisensory-alternatives",
+    "switch-control-verification",
+    "switch-timing-preferences",
+    "switch-simple-action"
+  ]
+}

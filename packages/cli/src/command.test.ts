@@ -70,4 +70,30 @@ describe('CLI command contract', () => {
     expect(report.schemaVersion).toBe('1.0.0');
     expect(report.producer.runtime).toBe('node');
   });
+
+  it('names the file for every located item when several files are scanned', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'a11y-merge-'));
+    const first = join(directory, 'first.html');
+    const second = join(directory, 'second.html');
+    writeFileSync(first, '<html lang="en"><main><img src="a.png"></main></html>');
+    writeFileSync(second, '<html lang="en"><main><img src="b.png"></main></html>');
+
+    const result = await executeCommand(['scan', first, second, '--format', 'json']);
+    const report = JSON.parse(result.stdout) as {
+      findings: Array<{ ruleId: string; location: { excerpt: string } }>;
+      manualChecks: Array<{ ruleId: string; location?: { excerpt: string } }>;
+    };
+    expect(report.findings.map(({ location }) => location.excerpt.split(': ')[0])).toEqual([
+      first,
+      second,
+    ]);
+    const located = report.manualChecks.filter(({ location }) => location);
+    expect(
+      located.every(({ location }) =>
+        [first, second].some((path) => location?.excerpt.startsWith(`${path}: `)),
+      ),
+    ).toBe(true);
+    const global = report.manualChecks.filter(({ location }) => !location);
+    expect(new Set(global.map(({ ruleId }) => ruleId)).size).toBe(global.length);
+  });
 });
