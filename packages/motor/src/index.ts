@@ -232,6 +232,7 @@ export function makeKeyboardDraggable(
   const onKeyDown = (event: KeyboardEvent): void => {
     // Arrow keys inside a field or other control within the handle belong to it.
     if (event.target !== handle) return;
+    if (event.key.startsWith('Arrow') && (event.altKey || event.ctrlKey || event.metaKey)) return;
     switch (event.key) {
       case 'ArrowLeft':
         event.preventDefault();

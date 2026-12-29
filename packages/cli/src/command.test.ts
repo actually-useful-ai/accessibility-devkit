@@ -63,6 +63,13 @@ describe('CLI command contract', () => {
     expect(stdout).not.toContain('\u001b');
   });
 
+  it('writes control characters in an error as escapes', async () => {
+    const { exitCode, stderr } = await executeCommand(['\u001b[2J']);
+    expect(exitCode).toBe(2);
+    expect(stderr).toContain('\\u001b[2J');
+    expect(stderr).not.toContain('\u001b');
+  });
+
   it('keeps manual checks from failing CI', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'a11y-scan-'));
     const path = join(directory, 'manual-only.html');

@@ -77,7 +77,9 @@ def _round_two(value):
     return math.floor(value * 100 + 0.5) / 100
 
 
-_SENTENCE_END = re.compile("([.!?]+)([\"'\u201d\u2019)\\]}]*)(?:\\s+|$)")
+# The lookbehind starts a match only at the head of a run of stops, so a long
+# run that does not end a sentence is tried once, not once per character.
+_SENTENCE_END = re.compile("(?<![.!?])([.!?]+)([\"'\u201d\u2019)\\]}]*)(?:\\s+|$)")
 _MID_SENTENCE_STOP = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|(?:[A-Za-z]\.){1,10}[A-Za-z])$", re.IGNORECASE)
 
 
@@ -133,7 +135,14 @@ def exceeds_flash_frequency_limit(flashes_per_second):
 
 def _validate_optional_non_negative(value, label):
     # bool is a kind of int in Python; a policy that says true for a number is malformed.
-    if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
+    if value is None:
+        return
+    try:
+        valid = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+    except OverflowError:
+        # An integer too large for a float; JSON in other runtimes reads it as infinity.
+        valid = False
+    if not valid:
         raise ValueError(f"{label} must be a finite, non-negative number.")
 
 
@@ -155,9 +164,9 @@ def assess_time_limit(policy):
         return {"status": "passes", "satisfiedBy": "over-20-hours", "reason": "The time limit is longer than 20 hours."}
     if policy.get("canDisable"):
         return {"status": "passes", "satisfiedBy": "disabled", "reason": "The time limit can be disabled."}
-    if policy.get("adjustmentMultiplier", 0) >= 10:
+    if (policy.get("adjustmentMultiplier") or 0) >= 10:
         return {"status": "passes", "satisfiedBy": "adjustment", "reason": "The time limit can be adjusted to at least ten times its default duration."}
-    if policy.get("warningDurationMs", 0) >= 20_000 and policy.get("extensionCount", 0) >= 10:
+    if (policy.get("warningDurationMs") or 0) >= 20_000 and (policy.get("extensionCount") or 0) >= 10:
         return {"status": "passes", "satisfiedBy": "extensions", "reason": "The warning provides at least 20 seconds and at least ten extensions."}
     # An exception only matters when nothing above already satisfies the criterion.
     if policy.get("essential") or policy.get("realTime"):

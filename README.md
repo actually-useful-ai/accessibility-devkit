@@ -47,20 +47,20 @@ Some conclusions still require people and tools outside the repository. Keyboard
 
 ## Install the published release
 
-Version 1.2.0 is available for all ten npm packages and the Python package. The examples below select that published release. Later changes on the default branch are available from source until the next release.
+Version 1.2.1 is available for all ten npm packages and the Python package. The examples below select that published release. Later changes on the default branch are available from source until the next release.
 
 Use Node 22+ or Python 3.11+ to run a check:
 
 ```bash
-npx @accessibility-devkit/cli@1.2.0 contrast '#595959' '#ffffff'
-pipx run --spec accessibility-devkit==1.2.0 accessibility-devkit contrast '#595959' '#ffffff'
+npx @accessibility-devkit/cli@1.2.1 contrast '#595959' '#ffffff'
+pipx run --spec accessibility-devkit==1.2.1 accessibility-devkit contrast '#595959' '#ffffff'
 ```
 
 Import a portable utility:
 
 ```bash
-npm install @accessibility-devkit/core@1.2.0
-python -m pip install accessibility-devkit==1.2.0
+npm install @accessibility-devkit/core@1.2.1
+python -m pip install accessibility-devkit==1.2.1
 ```
 
 ```js
@@ -222,6 +222,16 @@ v1.1 makes a clean pre-registry API break so names describe what the code can pr
 | `isUnsafeFlashRate`          | `exceedsFlashFrequencyLimit`; frequency is only one part of flash review      |
 
 Invalid colors now throw instead of becoming black. Dwell and repeat intervals are explicit. English readability results identify their method. `createSessionTimeout` remains an implementation helper; use `assessTimeLimit` for policy boundaries.
+
+## Changes in 1.2.1
+
+These fixes change output or markup that code written for 1.2.0 may rely on:
+
+- `simulateColorVisionDeficiency` returns different colors for tritanopia. Blue and green are no longer merged.
+- `ErrorSummary` renders an outer `<div tabindex="-1">` holding a `<div role="alert">`, with no `role="region"` or `aria-labelledby` on the container.
+- `AccessibleDialog` adds no `tabindex` to a native `<dialog>`, and `destroy()` closes an open dialog.
+- `AccessibleMenu` moves on Up and Down only unless `aria-orientation="horizontal"` is set.
+- The scanner reports findings it used to miss inside content that follows a hidden paragraph, and none inside `<template>`.
 
 ## Changes in 1.2.0
 

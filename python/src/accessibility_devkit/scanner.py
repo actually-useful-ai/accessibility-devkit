@@ -36,7 +36,7 @@ def _css_number(match):
 def _is_templated(value):
     """A value a template engine fills in later cannot be judged from source."""
     return bool(re.search(r"[{}<>$%]", value))
-ATTR_PATTERN = re.compile(r"([^\s=/>]+)(?:\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+)))?")
+ATTR_PATTERN = re.compile(r"([^\t\n\f\r =/>]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:\"([^\"]*)\"|'([^']*)'|([^\t\n\f\r >]+)))?")
 
 
 # Use the same whitespace characters as the other runtime, including decoded text.
@@ -54,6 +54,16 @@ def _words(value):
     return SPACE_PATTERN.split(_trim(value)) if _trim(value) else []
 
 
+def _tabindex_sign(value):
+    """Classify the leading ASCII integer using the same whitespace as parseInt."""
+    leading = re.match(r"([+-]?)([0-9]+)", _trim(value))
+    if not leading:
+        return None
+    if not leading.group(2).lstrip("0"):
+        return 0
+    return -1 if leading.group(1) == "-" else 1
+
+
 def _decode_references(value):
     """Keep the same small character-reference vocabulary in both runtimes."""
     def decode(match):
@@ -68,7 +78,12 @@ def _decode_references(value):
 
 
 def _attributes(raw):
-    return {match.group(1).lower(): _decode_references(next((value for value in match.groups()[1:] if value is not None), "")) for match in ATTR_PATTERN.finditer(raw)}
+    attributes = {}
+    for match in ATTR_PATTERN.finditer(raw):
+        name = match.group(1).lower()
+        if name not in attributes:
+            attributes[name] = _decode_references(next((value for value in match.groups()[1:] if value is not None), ""))
+    return attributes
 
 
 # Line starts for the source being scanned, computed once. Counting newlines
@@ -79,10 +94,8 @@ _line_index = {"source": "", "starts": [0]}
 def _line_starts(source):
     if _line_index["source"] is not source:
         starts = [0]
-        at = source.find("\n")
-        while at >= 0:
-            starts.append(at + 1)
-            at = source.find("\n", at + 1)
+        for match in re.finditer(r"\r\n|[\r\n]", source):
+            starts.append(match.end())
         _line_index["source"] = source
         _line_index["starts"] = starts
     return _line_index["starts"]
@@ -106,9 +119,11 @@ def _short_text(before, after):
 
 VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr frame".split())
 SEPARATE_ELEMENTS = frozenset("a label button table h1 h2 h3 h4 h5 h6".split())
+CLOSES_PARAGRAPH = frozenset("address article aside blockquote details div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre section table ul".split())
+HTML_SPACE = "\t\n\f\r "
 RAW_TEXT = frozenset(("script", "style", "textarea", "title"))
-OPENER = re.compile(r"<([/]?)([a-zA-Z][a-zA-Z0-9_:-]*)")
-CLOSERS = {name: re.compile(rf"</{name}\s*>", re.IGNORECASE | re.ASCII) for name in RAW_TEXT}
+OPENER = re.compile(r"<([/]?)([a-zA-Z][^\t\n\f\r />]*)")
+CLOSERS = {name: re.compile(rf"</{name}(?=[\t\n\f\r />])", re.IGNORECASE | re.ASCII) for name in RAW_TEXT}
 
 
 def _labelable(tag):
@@ -123,11 +138,11 @@ def _tags(source):
     """
     tags, stack, positions = [], [], {}
 
-    def add_text(text):
-        if not stack:
+    def add_text(text, references=True):
+        if not stack or stack[-1]["inert"]:
             return
         tag = stack[-1]
-        decoded = _trim(SPACE_PATTERN.sub(" ", _decode_references(text)))
+        decoded = _trim(SPACE_PATTERN.sub(" ", _decode_references(text) if references else text))
         tag["text"] = _short_text(tag["text"], decoded)
         tag["allText"] = tag["allText"] or bool(decoded)
         tag["labelText"] = tag["labelText"] or bool(decoded)
@@ -137,7 +152,7 @@ def _tags(source):
         positions[tag["name"]].pop()
         tag["closeEnd"] = end
         parent = tag["parent"]
-        if parent is None or tag["name"] in ("script", "style"):
+        if parent is None or tag["inert"] or tag["name"] in ("script", "style"):
             return
         attrs = tag["attributes"]
         own_alternative = _trim(attrs.get("aria-label", "")) or _trim(attrs.get("alt", ""))
@@ -155,6 +170,16 @@ def _tags(source):
             parent["firstControl"] = tag if _labelable(tag) else tag["firstControl"]
         parent["hasHeader"] = parent["hasHeader"] or tag["name"] == "th" or tag["hasHeader"]
 
+    def close_tag(name, end, closed):
+        named_positions = positions.get(name, [])
+        # Template contents cannot close elements outside their own fragment.
+        templates = positions.get("template", [])
+        boundary = templates[-1] if templates else 0
+        if named_positions and named_positions[-1] >= boundary:
+            position = named_positions[-1]
+            while len(stack) > position:
+                finish(end, closed and len(stack) == position + 1)
+
     cursor = 0
     while cursor < len(source):
         start = source.find("<", cursor)
@@ -166,21 +191,38 @@ def _tags(source):
             close = source.find("-->", start + 4)
             cursor = len(source) if close < 0 else close + 3
             continue
+        if source.startswith("<![CDATA[", start):
+            foreign = bool(positions.get("svg") or positions.get("math"))
+            close = source.find("]]>" if foreign else ">", start + 9)
+            if foreign:
+                add_text(source[start + 9:len(source) if close < 0 else close], references=False)
+            cursor = len(source) if close < 0 else close + (3 if foreign else 1)
+            continue
         match = OPENER.match(source, start)
         if not match:
             add_text("<")
             cursor = start + 1
             continue
         end, quote = match.end(), ""
+        value_state = "attribute"
         while end < len(source):
             character = source[end]
             if quote:
                 if character == quote:
                     quote = ""
-            elif character in ('"', "'"):
-                quote = character
+                    value_state = "attribute"
             elif character in (">", "<"):
                 break
+            elif value_state == "before-value":
+                if character not in HTML_SPACE:
+                    if character in ('"', "'"):
+                        quote = character
+                    else:
+                        value_state = "unquoted"
+            elif character in HTML_SPACE:
+                value_state = "attribute"
+            elif character == "=" and value_state != "unquoted":
+                value_state = "before-value"
             end += 1
         if end == len(source) or source[end] != ">":
             add_text(source[start:end])
@@ -189,18 +231,12 @@ def _tags(source):
         cursor = end + 1
         name = match.group(2).lower()
         if match.group(1):
-            named_positions = positions.get(name, [])
-            if named_positions:
-                position = named_positions[-1]
-                while len(stack) > position:
-                    finish(cursor, len(stack) == position + 1)
+            close_tag(name, cursor, True)
             continue
+        if name in CLOSES_PARAGRAPH:
+            close_tag("p", start, False)
         if name in SEPARATE_ELEMENTS:
-            named_positions = positions.get(name, [])
-            if named_positions:
-                position = named_positions[-1]
-                while len(stack) > position:
-                    finish(start, False)
+            close_tag(name, start, False)
         attrs = _attributes(source[match.end():end].removesuffix("/"))
         parent = stack[-1] if stack else None
         tag = {
@@ -209,20 +245,22 @@ def _tags(source):
             "closeEnd": cursor,
             "hidden": bool((parent and parent["hidden"]) or "hidden" in attrs),
             "ariaHidden": bool((parent and parent["ariaHidden"]) or attrs.get("aria-hidden", "").lower() == "true"),
+            "inert": bool((parent and parent["inert"]) or name == "template"),
             "text": "", "allText": False, "alternatives": "", "allAlternatives": False,
             "labelText": False, "labelAlternatives": False, "hasHeader": False, "firstControl": None,
         }
-        if name not in ("script", "style"):
+        if not tag["inert"] and name not in ("script", "style"):
             tags.append(tag)
         positions.setdefault(name, []).append(len(stack))
         stack.append(tag)
         if name in RAW_TEXT:
             close = CLOSERS[name].search(source, cursor)
-            content_end = close.start() if close else len(source)
+            close_end = source.find(">", close.end()) if close else -1
+            content_end = close.start() if close and close_end >= 0 else len(source)
             if name in ("title", "textarea"):
                 add_text(source[cursor:content_end])
-            cursor = close.end() if close else len(source)
-            finish(cursor, bool(close))
+            cursor = close_end + 1 if close_end >= 0 else len(source)
+            finish(cursor, close_end >= 0)
         elif name in VOID_ELEMENTS:
             finish(cursor, True)
     while stack:
@@ -230,11 +268,11 @@ def _tags(source):
     return tags
 
 
-def _reference_names(tags, ids):
-    """Propagate nonempty names backwards through references.
+def _reference_names(tags):
+    """Collect reference-target content without following aria-labelledby.
 
-    Every edge is visited once, including cycles and shared targets; empty
-    cycles never acquire a name. Hidden targets retain text and alternatives.
+    Descendant alternatives are folded into ancestors once. Hidden targets
+    retain their text.
     """
     named, dependents, queue = set(), {}, []
 
@@ -247,10 +285,6 @@ def _reference_names(tags, ids):
         if _trim(attrs.get("aria-label", "")) or _trim(attrs.get("alt", "")) or _trim(attrs.get("title", "")) or content:
             named.add(tag["index"])
             queue.append(tag)
-        for identifier in _words(attrs.get("aria-labelledby", "")):
-            target = ids.get(identifier)
-            if target is not None:
-                depend(target, tag)
         parent = tag["parent"]
         if parent is not None and (parent["hidden"] or parent["ariaHidden"] or (not tag["hidden"] and not tag["ariaHidden"])):
             depend(tag, parent)
@@ -443,7 +477,7 @@ def scan_source(source, target, profile=None, fragment=False):
         else:
             ids[identifier] = tag
 
-    names = _reference_names(tags, ids)
+    names = _reference_names(tags)
 
     def labelled_by(attrs):
         return any(reference in ids and ids[reference]["index"] in names for reference in _words(attrs.get("aria-labelledby", "")))
@@ -497,11 +531,7 @@ def scan_source(source, target, profile=None, fragment=False):
             findings.append(item("form-label", "A form control has no source-visible label or accessible-name reference.", certainty="potential", wcag=["1.3.1", "3.3.2", "4.1.2"], location=tag["location"], remediation="Associate a visible label with the control and preserve its accessible name.", verification="Inspect the computed accessible name; account for labels created at runtime."))
 
     for tag in exposed_tags:
-        tabindex = tag["attributes"].get("tabindex")
-        # Read the leading integer, as Node's parseInt does, so "1x" counts in both.
-        leading = re.match(r"\s*([+-]?[0-9]+)", tabindex or "")
-        positive = bool(leading) and int(leading.group(1)) > 0
-        if positive:
+        if _tabindex_sign(tag["attributes"].get("tabindex", "")) == 1:
             findings.append(item("focus-positive-tabindex", "A positive tabindex can create a focus order that diverges from reading order.", certainty="potential", severity="warning", wcag=["2.4.3"], location=tag["location"], remediation='Use DOM order and tabindex="0" or native focusability instead of a positive value.', verification="Traverse the complete flow with Tab, Shift+Tab, and Switch Control."))
 
     previous_heading = 0
@@ -553,9 +583,9 @@ def scan_source(source, target, profile=None, fragment=False):
         if role and not _is_templated(role) and not any(token in ARIA_ROLES or re.fullmatch(r"(doc|graphics)-[a-z]+", token) for token in role.lower().split()):
             findings.append(item("aria-role-invalid", f"The role {json.dumps(role, ensure_ascii=False)} is not a role an author can use.", wcag=["4.1.2"], location=tag["location"], remediation="Use a native element, or a role defined in WAI-ARIA.", verification="Inspect the accessibility tree and confirm the exposed role."))
 
-        tabindex = re.match(r"\s*([+-]?[0-9]+)", attrs.get("tabindex", ""))
-        if tabindex:
-            focusable = int(tabindex.group(1)) >= 0
+        tabindex = _tabindex_sign(attrs.get("tabindex", ""))
+        if tabindex is not None:
+            focusable = tabindex >= 0
         else:
             focusable = "disabled" not in attrs and (name in ("button", "select", "textarea") or (name == "input" and attrs.get("type", "").lower() != "hidden") or (name == "a" and "href" in attrs))
         if focusable and tag["ariaHidden"]:

@@ -18,7 +18,7 @@ Start from the core review, then apply the priorities below. Much of design's ac
 
 ## Review lens
 
-- **Contrast is a constraint, not a preference.** Text and meaningful UI meet WCAG contrast (4.5:1 normal, 3:1 large / non-text). Verify tokens, not just one screen.
+- **Contrast is a constraint, not a preference.** Text and meaningful UI meet WCAG contrast (4.5:1 for normal text, 3:1 for large text and for the parts of controls and graphics needed to understand them). Verify tokens, not just one screen.
 - **Never color alone.** Every state color carries a redundant cue — shape, icon, text, or pattern. Red versus green is the pairing most often lost, so never let it carry meaning by itself.
 - **Simulate before choosing.** Run each palette through `simulateColorVisionDeficiency` for deuteranopia, protanopia, tritanopia, and `achromatopsia` (grayscale) while choosing it, and keep states distinct by lightness as well as hue.
 - **Type that flexes.** The type scale survives the WCAG 1.4.12 text-spacing overrides and 200% zoom without clipping, and a dyslexia-friendly path exists.

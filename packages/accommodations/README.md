@@ -34,6 +34,8 @@ Supported simulations are `protanopia`, `deuteranopia`, `tritanopia`, and `achro
 
 Colors are converted from sRGB to linear light before the transform and back afterwards. Versions through 1.1.2 applied it to sRGB values directly, so saturated colors came out too dark (pure red in greyscale was `#363636`; it is now `#7f7f7f`). Greys, black, and white are unchanged.
 
+Tritanopia uses the two-plane method of Brettel, Viénot and Mollon (1997). Version 1.2.0 used a single matrix for it, which merged blue and green into one channel; tritanopia results differ from that version.
+
 ## Typography preferences
 
 ```js

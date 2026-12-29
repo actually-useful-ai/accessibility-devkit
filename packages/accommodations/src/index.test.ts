@@ -63,12 +63,19 @@ describe('color-vision simulation', () => {
   it.each<[ColorVisionDeficiency, string, string, string]>([
     ['protanopia', '#737300', '#8f8f45', '#040409'],
     ['deuteranopia', '#9c9c00', '#acac37', '#040409'],
-    ['tritanopia', '#ff0000', '#ff6060', '#000606'],
+    ['tritanopia', '#ff004e', '#ff5b77', '#010507'],
     ['achromatopsia', '#7f7f7f', '#969696', '#040404'],
   ])('applies %s in linear light without intermediate rounding', (type, red, tomato, dark) => {
     expect(simulateColorVisionDeficiency('#ff0000', type)).toBe(red);
     expect(simulateColorVisionDeficiency('#ff6347', type)).toBe(tomato);
     expect(simulateColorVisionDeficiency('#010509', type)).toBe(dark);
+  });
+
+  it('projects tritanopia onto two planes, so blue and green stay apart', () => {
+    // One half-plane each: blue turns teal, yellow turns a pale pink.
+    expect(simulateColorVisionDeficiency('#0000ff', 'tritanopia')).toBe('#006288');
+    expect(simulateColorVisionDeficiency('#00ff00', 'tritanopia')).toBe('#79e9ff');
+    expect(simulateColorVisionDeficiency('#ffff00', 'tritanopia')).toBe('#ffeef1');
   });
 
   it.each<ColorVisionDeficiency>(['protanopia', 'deuteranopia', 'tritanopia', 'achromatopsia'])(

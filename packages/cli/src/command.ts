@@ -341,7 +341,7 @@ export async function executeCommand(
     return {
       exitCode: 2,
       stdout: '',
-      stderr: `${error instanceof Error ? error.message : String(error)}\n`,
+      stderr: `${printable(error instanceof Error ? error.message : String(error))}\n`,
     };
   }
 }

@@ -141,3 +141,48 @@ describe('track sources', () => {
     expect(hasAudioDescription(video)).toBe(false);
   });
 });
+
+describe('transcript and iframe regressions', () => {
+  it('reuses the transcript link after an audio control is inserted', () => {
+    document.body.innerHTML = '<audio autoplay></audio><section id="transcript">Words</section>';
+    const media = document.querySelector('audio')!;
+    const transcript = document.querySelector('section')!;
+    const link = addTranscriptLink(media, transcript);
+    const control = ensureAudioControl(media)!;
+    try {
+      expect(media.nextElementSibling).toBe(control.button);
+      expect(addTranscriptLink(media, transcript)).toBe(link);
+      expect(document.querySelectorAll('a')).toHaveLength(1);
+      link.remove();
+      const replacement = addTranscriptLink(media, transcript);
+      expect(replacement).not.toBe(link);
+      expect(replacement.isConnected).toBe(true);
+      replacement.href = '#elsewhere';
+      const corrected = addTranscriptLink(media, transcript);
+      expect(corrected).not.toBe(replacement);
+      expect(corrected.getAttribute('href')).toBe('#transcript');
+    } finally {
+      control.remove();
+    }
+  });
+
+  it('audits video elements from an iframe', () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML = '<video controls></video>';
+    expect(auditMedia(doc).map((finding) => finding.issue)).toEqual(['missing-captions']);
+  });
+
+  it('reuses an existing iframe transcript link', () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML =
+      '<video></video><a href="#transcript">Transcript</a><section id="transcript">Words</section>';
+    const link = doc.querySelector('a')!;
+    expect(addTranscriptLink(doc.querySelector('video')!, doc.querySelector('section')!)).toBe(
+      link,
+    );
+  });
+});

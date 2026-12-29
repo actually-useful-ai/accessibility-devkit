@@ -413,7 +413,7 @@ describe('hidden content and static names', () => {
     expect(rules('<div hidden aria-hidden="true"><button>Save</button></div>')).toEqual([]);
   });
 
-  it('requires referenced text or alternatives and resolves cycles once', () => {
+  it('requires referenced text or alternatives without following reference cycles', () => {
     expect(rules('<span id="n"></span><button aria-labelledby="n"></button>')).toEqual([
       'button-name',
     ]);
@@ -451,7 +451,7 @@ describe('hidden content and static names', () => {
       rules(
         '<span id="a" aria-labelledby="b"></span><span id="b" aria-labelledby="a c"></span><span id="c" aria-label="Save"></span><button aria-labelledby="a"></button><button aria-labelledby="b"></button>',
       ),
-    ).toEqual([]);
+    ).toEqual(['button-name', 'button-name']);
     expect(rules('<button id="self" aria-labelledby="self"></button>')).toEqual(['button-name']);
     expect(rules('<button id="self" aria-labelledby="self">Save</button>')).toEqual([]);
   });
@@ -593,11 +593,207 @@ describe('hidden content and static names', () => {
     ).join('');
     const controls = '<button aria-labelledby="n0"></button>'.repeat(1000);
     expect(rules(chain + controls)).toHaveLength(1000);
-    expect(rules(chain.replace('id="n3999"', 'id="n3999" aria-label="Save"') + controls)).toEqual(
-      [],
-    );
+    expect(
+      rules(chain.replace('id="n3999"', 'id="n3999" aria-label="Save"') + controls),
+    ).toHaveLength(1000);
+    expect(rules(chain.replace('id="n0"', 'id="n0" aria-label="Save"') + controls)).toEqual([]);
     expect(
       rules('<button>' + '<span>'.repeat(4000) + 'Save' + '</span>'.repeat(4000) + '</button>'),
     ).toEqual([]);
+  });
+});
+
+describe('static parser edges', () => {
+  const rules = (source: string): string[] =>
+    ruleIds(scanSource(source, { target: 'page.html', fragment: true }).findings);
+
+  it('classifies unbounded tabindex integers without numeric conversion', () => {
+    for (const value of ['1'.repeat(5000), '+' + '1'.repeat(5000), '\ufeff+01x', '1x', '1.5']) {
+      expect(rules(`<div tabindex="${value}"></div>`), value.slice(0, 20)).toEqual([
+        'focus-positive-tabindex',
+      ]);
+    }
+    for (const value of [
+      '-' + '1'.repeat(5000),
+      '0'.repeat(5000),
+      '-0',
+      '+0',
+      '0x10',
+      '',
+      '+ 1',
+      'x1',
+      '١',
+      '\u00851',
+    ]) {
+      expect(rules(`<div tabindex="${value}"></div>`), value.slice(0, 20)).toEqual([]);
+    }
+    for (const value of ['0'.repeat(5000), '-0', '+0', '\ufeff0']) {
+      expect(rules(`<div aria-hidden="true" tabindex="${value}"></div>`)).toEqual([
+        'aria-hidden-focus',
+      ]);
+    }
+    for (const value of ['-' + '1'.repeat(5000), '\u00850', '١']) {
+      expect(rules(`<div aria-hidden="true" tabindex="${value}"></div>`)).toEqual([]);
+    }
+  });
+
+  it('keeps nested template contents inert and isolated from the open stack', () => {
+    expect(rules('<button><template>Go</template></button>')).toEqual(['button-name']);
+    expect(rules('<template><img></template>')).toEqual([]);
+    expect(
+      rules('<button><template><template><img alt="Go"></template>Go</template></button>'),
+    ).toEqual(['button-name']);
+    expect(
+      rules(
+        '<template><span id="a">Go</span><template><span id="a"></span></template></template><span id="a"></span><button aria-labelledby="a"></button>',
+      ),
+    ).toEqual(['button-name']);
+    expect(
+      rules('<button><template aria-label="Go"><button>Go</button></template></button>'),
+    ).toEqual(['button-name']);
+    expect(rules('<div hidden><template></div><img></template><img></div><img>')).toEqual([
+      'image-alt-missing',
+    ]);
+    expect(rules('<label><template>Go<input></template><input></label>')).toEqual(['form-label']);
+    expect(rules('<p hidden><template><div></div></template><img>')).toEqual([]);
+  });
+
+  it('closes an open paragraph before every block start that implies its end', () => {
+    const blocks =
+      'address article aside blockquote details div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre section table ul'.split(
+        ' ',
+      );
+    for (const block of blocks) {
+      for (const hidden of ['hidden', 'aria-hidden="true"']) {
+        expect(
+          rules(`<p ${hidden}>Hidden<${block}>Text<img></${block}>`),
+          `${hidden} ${block}`,
+        ).toEqual(['image-alt-missing']);
+        expect(
+          rules(`<p ${hidden}><span>Hidden<${block}>Text<img></${block}>`),
+          `${hidden} span ${block}`,
+        ).toEqual(['image-alt-missing']);
+      }
+      expect(
+        rules(`<p id="n"><${block}>Go</${block}><button aria-labelledby="n"></button>`).filter(
+          (rule) => rule === 'button-name',
+        ),
+        block,
+      ).toEqual(['button-name']);
+    }
+    expect(rules('<p aria-hidden="true">Hidden<div><button>Go</button></div>')).toEqual([]);
+  });
+
+  it('uses referenced content and aria-label without following another labelledby', () => {
+    const prefix = '<span id="a" aria-labelledby="b"></span><span id="b">Go</span>';
+    expect(rules(prefix + '<button aria-labelledby="a"></button>')).toEqual(['button-name']);
+    expect(
+      rules(
+        prefix.replace('id="a"', 'id="a" aria-label="Go"') +
+          '<button aria-labelledby="a"></button>',
+      ),
+    ).toEqual([]);
+    expect(
+      rules(
+        '<span id="a" aria-labelledby="b">Go</span><span id="b"></span><button aria-labelledby="a"></button>',
+      ),
+    ).toEqual([]);
+    expect(
+      rules(
+        prefix +
+          '<div id="c"><span aria-labelledby="b"></span></div><button aria-labelledby="c"></button>',
+      ),
+    ).toEqual(['button-name']);
+  });
+
+  it('uses directly referenced hidden text as a name', () => {
+    for (const hidden of ['hidden', 'aria-hidden="true"']) {
+      expect(
+        rules(`<span id="h" ${hidden}>Go</span><button aria-labelledby="h"></button>`),
+      ).toEqual([]);
+    }
+  });
+
+  it('keeps quotes within unquoted attribute values as ordinary characters', () => {
+    for (const value of ["it's", 'it"s', "it='s", 'it="s']) {
+      expect(rules(`<div data-x=${value}></div><img>`), value).toEqual(['image-alt-missing']);
+    }
+    expect(rules('<div data-x = "<img>"></div><img>')).toEqual(['image-alt-missing']);
+    expect(rules("<div data-x = '<img>'></div><img>")).toEqual(['image-alt-missing']);
+  });
+
+  it('ends raw text at a delimited end tag with attributes or a slash', () => {
+    for (const name of ['script', 'style', 'textarea', 'title']) {
+      for (const suffix of [' foo', '/', '\tfoo', '\nfoo', '\ffoo', '\rfoo']) {
+        expect(
+          rules(`<${name} aria-label="Example"></${name}${suffix}><img>`),
+          name + suffix,
+        ).toEqual(['image-alt-missing']);
+      }
+      expect(rules(`<${name} aria-label="Example"></${name}x><img></${name}>`)).toEqual([]);
+      expect(rules(`<${name} aria-label="Example"></${name}\u0085><img></${name}>`)).toEqual([]);
+      expect(rules(`<${name} aria-label="Example"></${name}\ufeff><img></${name}>`)).toEqual([]);
+    }
+  });
+
+  it('keeps the first occurrence of each attribute regardless of case', () => {
+    expect(rules('<button aria-label="" aria-label="Go"></button>')).toEqual(['button-name']);
+    expect(rules('<button ARIA-LABEL="" aria-label="Go"></button>')).toEqual(['button-name']);
+    expect(rules('<button aria-label="Go" aria-label=""></button>')).toEqual([]);
+    expect(rules('<span id="a" id="b">Go</span><button aria-labelledby="b"></button>')).toEqual([
+      'button-name',
+    ]);
+  });
+
+  it('uses only HTML ASCII whitespace to tokenize tags and attributes', () => {
+    for (const space of ['\u0085', '\u00a0', '\u2028', '\ufeff', '\u3000', '\v']) {
+      expect(rules(`<input ${space}aria-label=Go>`), JSON.stringify(space)).toEqual(['form-label']);
+      expect(rules(`<input data-x=x${space}aria-label=Go>`), JSON.stringify(space)).toEqual([
+        'form-label',
+      ]);
+      expect(rules(`<input${space} aria-label=Go>`), JSON.stringify(space)).toEqual([]);
+    }
+    for (const space of ['\t', '\n', '\f', '\r', ' ']) {
+      expect(rules(`<input${space}aria-label${space}=${space}Go>`)).toEqual([]);
+    }
+  });
+
+  it('normalizes Unicode button text consistently', () => {
+    for (const space of ['\u0085', '\u00a0', '\u2028', '\ufeff', '\u3000']) {
+      expect(rules(`<button>${space}</button>`), JSON.stringify(space)).toEqual(
+        space === '\u0085' ? [] : ['button-name'],
+      );
+      expect(rules(`<button>${space}Go${space}</button>`)).toEqual([]);
+    }
+  });
+
+  it('treats foreign CDATA as text and HTML CDATA as a bogus comment', () => {
+    for (const name of ['svg', 'math']) {
+      expect(rules(`<${name}><![CDATA[<img>]]></${name}>`)).toEqual([]);
+      expect(rules(`<button><${name}><g><![CDATA[Go]]></g></${name}></button>`)).toEqual([]);
+      expect(rules(`<${name}><![CDATA[<img>]]></${name}><img>`)).toEqual(['image-alt-missing']);
+      expect(rules(`<${name}><![CDATA[<img>`)).toEqual([]);
+      expect(rules(`<button><${name}><![CDATA[&#32;]]></${name}></button>`)).toEqual([]);
+    }
+    expect(rules('<![CDATA[<img>]]>')).toEqual([]);
+    expect(rules('<![CDATA[<img><img>]]>')).toEqual(['image-alt-missing']);
+    expect(rules('<button><![CDATA[Go]]></button>')).toEqual(['button-name']);
+  });
+
+  it('counts CRLF and lone CR as line breaks and collapses excerpts', () => {
+    for (const newline of ['\r', '\r\n', '\n']) {
+      const report = scanSource(`<p>${newline}<img>`, { target: 'page.html', fragment: true });
+      expect(report.findings.map(({ location }) => location)).toEqual([
+        { line: 2, column: 1, excerpt: '<img>' },
+      ]);
+      const multiline = scanSource(`😀${newline}<img${newline}src="x">${newline}😀<img>`, {
+        target: 'page.html',
+        fragment: true,
+      });
+      expect(multiline.findings.map(({ location }) => location)).toEqual([
+        { line: 2, column: 1, excerpt: '<img src="x">' },
+        { line: 4, column: 2, excerpt: '<img>' },
+      ]);
+    }
   });
 });

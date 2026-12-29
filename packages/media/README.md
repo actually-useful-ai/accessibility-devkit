@@ -43,6 +43,8 @@ for (const finding of auditMedia()) {
 }
 ```
 
+Videos supplied from same-origin iframes receive the same caption checks.
+
 Static markup only — it cannot judge caption quality or find a transcript elsewhere on the page.
 
 ## Remediation Helpers
@@ -72,6 +74,8 @@ addTranscriptLink(video, transcript, 'Transcript of the keynote');
 ### addTranscriptLink
 
 Inserts a visible link to the transcript straight after the player. Support for `aria-details` varies between screen readers, and a visible link also serves people who do not use one, so use both.
+
+Repeated calls reuse the connected link for the same transcript even after another control is inserted beside the player, including links from same-origin iframes.
 
 ## Further reading
 

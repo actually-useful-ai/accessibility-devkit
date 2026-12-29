@@ -43,7 +43,7 @@
       "items": {
         "allOf": [
           { "$ref": "#/$defs/item" },
-          { "properties": { "certainty": { "enum": ["detected", "potential"] } } }
+          { "type": "object", "properties": { "certainty": { "enum": ["detected", "potential"] } } }
         ]
       }
     },
@@ -52,7 +52,7 @@
       "items": {
         "allOf": [
           { "$ref": "#/$defs/item" },
-          { "properties": { "certainty": { "const": "manual" } } }
+          { "type": "object", "properties": { "certainty": { "const": "manual" } } }
         ]
       }
     }

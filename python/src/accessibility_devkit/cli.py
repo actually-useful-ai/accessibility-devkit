@@ -36,6 +36,13 @@ def _parse(args):
     return positionals, options
 
 
+def _read(path):
+    """Read a file as Node does: UTF-8, undecodable bytes replaced, and line
+    endings left alone so locations match between the two runtimes."""
+    with open(path, encoding="utf-8", errors="replace", newline="") as handle:
+        return handle.read()
+
+
 def _printable(line):
     """Text output goes to a terminal and excerpts come from the scanned file,
     so control characters and direction overrides are written as escapes."""
@@ -82,7 +89,7 @@ def _scan(positionals, options):
         raise ValueError("scan requires at least one file.")
     if any(path.startswith(("http://", "https://")) for path in positionals):
         raise ValueError("Live URLs use the maintained browser runner: npx @axe-core/cli <url>")
-    reports = [scan_source(pathlib.Path(path).read_text(), target=path, profile=options["profile"], fragment=options["fragment"]) for path in positionals]
+    reports = [scan_source(_read(path), target=path, profile=options["profile"], fragment=options["fragment"]) for path in positionals]
     if len(reports) == 1:
         return reports[0]
 
@@ -130,7 +137,7 @@ def _readability(positionals, stdin):
     if len(positionals) != 1:
         raise ValueError("readability requires one file path or -.")
     path = positionals[0]
-    text = stdin if path == "-" else pathlib.Path(path).read_text()
+    text = stdin if path == "-" else _read(path)
     analysis = analyze_readable_text(text)
     findings = []
     if analysis["fleschKincaidGrade"] > 9:
@@ -143,7 +150,7 @@ def _timing(positionals):
     if len(positionals) != 1:
         raise ValueError("timing requires one policy JSON file.")
     path = positionals[0]
-    assessment = assess_time_limit(json.loads(pathlib.Path(path).read_text()))
+    assessment = assess_time_limit(json.loads(_read(path)))
     shared = dict(wcag=["2.2.1"], remediation="Allow disabling, at least ten-times adjustment, or a 20-second warning with at least ten extensions. A limit longer than 20 hours is exempt.", verification="Exercise the complete time-limit policy and any claimed exception in context.")
     findings = [item("timing-adjustable", assessment["reason"], evidence="computed", **shared)] if assessment["status"] == "fails" else []
     manual = [item("timing-adjustable", assessment["reason"], certainty="manual", severity="info", evidence="human", **shared)] if assessment["status"] == "manual" else []
@@ -169,7 +176,7 @@ def execute(args, stdin=""):
         output = json.dumps(report, indent=2, ensure_ascii=False) + "\n" if options["format"] == "json" else _text(report)
         return (1 if _fails(report["findings"], options["fail_on"]) else 0, output, "")
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
-        return (2, "", f"{error}\n")
+        return (2, "", f"{_printable(str(error))}\n")
 
 
 def main():

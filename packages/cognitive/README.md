@@ -48,6 +48,9 @@ Remembers what a person entered and restores it, so information already provided
 
 A password field stays excluded if the page later renames it or swaps it for a text input under the same name. Each save checks the live fields and their `autocomplete` values. Mark any other sensitive field with `data-field-memory="off"`.
 
+Password exclusions persist across controllers for the same form element, including pending password mutations when `stop()` is called.
+Native choice fields and dynamically added password fields in same-origin iframes use the same save, restore, and exclusion behavior.
+
 Call `memory.stop()` when the form is no longer needed. If setup throws, for example when storage cannot be read, the helper removes its observer and listeners before the error reaches the caller.
 
 ```ts
@@ -68,6 +71,8 @@ import { allowPaste } from '@accessibility-devkit/cognitive';
 
 allowPaste(document.querySelector('#one-time-code')!);
 ```
+
+Paste protection also applies to descendants of editable fields in same-origin iframes when their document or an ancestor is supplied as `root`.
 
 ### auditAuthentication
 

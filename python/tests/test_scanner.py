@@ -322,7 +322,7 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(self._document_rules('<span hidden id="n"><span hidden>Name</span></span><button aria-labelledby="n"></button>', fragment=True), [])
         self.assertEqual(self._document_rules('<div aria-hidden="true"><span id="n">Name</span></div><button aria-labelledby="n"></button>', fragment=True), [])
         self.assertEqual(self._document_rules('<span id="a" aria-labelledby="b"></span><span id="b" aria-labelledby="a"></span><button aria-labelledby="a"></button><button aria-labelledby="b"></button>', fragment=True), ['button-name', 'button-name'])
-        self.assertEqual(self._document_rules('<span id="a" aria-labelledby="b"></span><span id="b" aria-labelledby="a c"></span><span id="c" aria-label="Save"></span><button aria-labelledby="a"></button><button aria-labelledby="b"></button>', fragment=True), [])
+        self.assertEqual(self._document_rules('<span id="a" aria-labelledby="b"></span><span id="b" aria-labelledby="a c"></span><span id="c" aria-label="Save"></span><button aria-labelledby="a"></button><button aria-labelledby="b"></button>', fragment=True), ['button-name', 'button-name'])
         self.assertEqual(self._document_rules('<button id="self" aria-labelledby="self"></button>', fragment=True), ['button-name'])
         self.assertEqual(self._document_rules('<button id="self" aria-labelledby="self">Save</button>', fragment=True), [])
 
@@ -375,8 +375,120 @@ class ScannerTests(unittest.TestCase):
         chain = ''.join(f'<span id="n{at}" aria-labelledby="n{(at + 1) % 4000}"></span>' for at in range(4000))
         controls = '<button aria-labelledby="n0"></button>' * 1000
         self.assertEqual(len(self._document_rules(chain + controls, fragment=True)), 1000)
-        self.assertEqual(self._document_rules(chain.replace('id="n3999"', 'id="n3999" aria-label="Save"') + controls, fragment=True), [])
+        self.assertEqual(len(self._document_rules(chain.replace('id="n3999"', 'id="n3999" aria-label="Save"') + controls, fragment=True)), 1000)
+        self.assertEqual(self._document_rules(chain.replace('id="n0"', 'id="n0" aria-label="Save"') + controls, fragment=True), [])
         self.assertEqual(self._document_rules('<button>' + '<span>' * 4000 + 'Save' + '</span>' * 4000 + '</button>', fragment=True), [])
+
+
+class StaticParserEdgesTests(unittest.TestCase):
+    def rules(self, source):
+        return [finding["ruleId"] for finding in scan_source(source, target="page.html", fragment=True)["findings"]]
+
+    def test_unbounded_tabindex_integers(self):
+        for value in ['1' * 5000, '+' + '1' * 5000, '\ufeff+01x', '1x', '1.5']:
+            with self.subTest(value=value[:20]):
+                self.assertEqual(self.rules(f'<div tabindex="{value}"></div>'), ['focus-positive-tabindex'])
+        for value in ['-' + '1' * 5000, '0' * 5000, '-0', '+0', '0x10', '', '+ 1', 'x1', '١', '\u00851']:
+            with self.subTest(value=value[:20]):
+                self.assertEqual(self.rules(f'<div tabindex="{value}"></div>'), [])
+        for value in ['0' * 5000, '-0', '+0', '\ufeff0']:
+            with self.subTest(value=value[:20]):
+                self.assertEqual(self.rules(f'<div aria-hidden="true" tabindex="{value}"></div>'), ['aria-hidden-focus'])
+        for value in ['-' + '1' * 5000, '\u00850', '١']:
+            with self.subTest(value=value[:20]):
+                self.assertEqual(self.rules(f'<div aria-hidden="true" tabindex="{value}"></div>'), [])
+
+    def test_nested_templates_are_inert(self):
+        self.assertEqual(self.rules('<button><template>Go</template></button>'), ['button-name'])
+        self.assertEqual(self.rules('<template><img></template>'), [])
+        self.assertEqual(self.rules('<button><template><template><img alt="Go"></template>Go</template></button>'), ['button-name'])
+        self.assertEqual(self.rules('<template><span id="a">Go</span><template><span id="a"></span></template></template><span id="a"></span><button aria-labelledby="a"></button>'), ['button-name'])
+        self.assertEqual(self.rules('<button><template aria-label="Go"><button>Go</button></template></button>'), ['button-name'])
+        self.assertEqual(self.rules('<div hidden><template></div><img></template><img></div><img>'), ['image-alt-missing'])
+        self.assertEqual(self.rules('<label><template>Go<input></template><input></label>'), ['form-label'])
+        self.assertEqual(self.rules('<p hidden><template><div></div></template><img>'), [])
+
+    def test_block_starts_close_paragraphs(self):
+        blocks = 'address article aside blockquote details div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre section table ul'.split()
+        for block in blocks:
+            for hidden in ['hidden', 'aria-hidden="true"']:
+                with self.subTest(block=block, hidden=hidden):
+                    self.assertEqual(self.rules(f'<p {hidden}>Hidden<{block}>Text<img></{block}>'), ['image-alt-missing'])
+                    self.assertEqual(self.rules(f'<p {hidden}><span>Hidden<{block}>Text<img></{block}>'), ['image-alt-missing'])
+            with self.subTest(block=block):
+                self.assertEqual([rule for rule in self.rules(f'<p id="n"><{block}>Go</{block}><button aria-labelledby="n"></button>') if rule == 'button-name'], ['button-name'])
+        self.assertEqual(self.rules('<p aria-hidden="true">Hidden<div><button>Go</button></div>'), [])
+
+    def test_references_do_not_follow_labelledby(self):
+        prefix = '<span id="a" aria-labelledby="b"></span><span id="b">Go</span>'
+        self.assertEqual(self.rules(prefix + '<button aria-labelledby="a"></button>'), ['button-name'])
+        self.assertEqual(self.rules(prefix.replace('id="a"', 'id="a" aria-label="Go"') + '<button aria-labelledby="a"></button>'), [])
+        self.assertEqual(self.rules('<span id="a" aria-labelledby="b">Go</span><span id="b"></span><button aria-labelledby="a"></button>'), [])
+        self.assertEqual(self.rules(prefix + '<div id="c"><span aria-labelledby="b"></span></div><button aria-labelledby="c"></button>'), ['button-name'])
+
+    def test_directly_referenced_hidden_text(self):
+        for hidden in ['hidden', 'aria-hidden="true"']:
+            self.assertEqual(self.rules(f'<span id="h" {hidden}>Go</span><button aria-labelledby="h"></button>'), [])
+
+    def test_quotes_in_unquoted_values(self):
+        for value in ["it's", 'it"s', "it='s", 'it="s']:
+            with self.subTest(value=value):
+                self.assertEqual(self.rules(f'<div data-x={value}></div><img>'), ['image-alt-missing'])
+        self.assertEqual(self.rules('<div data-x = "<img>"></div><img>'), ['image-alt-missing'])
+        self.assertEqual(self.rules("<div data-x = '<img>'></div><img>"), ['image-alt-missing'])
+
+    def test_raw_text_end_tag_delimiters(self):
+        for name in ['script', 'style', 'textarea', 'title']:
+            for suffix in [' foo', '/', '\tfoo', '\nfoo', '\ffoo', '\rfoo']:
+                with self.subTest(name=name, suffix=suffix):
+                    self.assertEqual(self.rules(f'<{name} aria-label="Example"></{name}{suffix}><img>'), ['image-alt-missing'])
+            self.assertEqual(self.rules(f'<{name} aria-label="Example"></{name}x><img></{name}>'), [])
+            self.assertEqual(self.rules(f'<{name} aria-label="Example"></{name}\u0085><img></{name}>'), [])
+            self.assertEqual(self.rules(f'<{name} aria-label="Example"></{name}\ufeff><img></{name}>'), [])
+
+    def test_first_duplicate_attribute_wins(self):
+        self.assertEqual(self.rules('<button aria-label="" aria-label="Go"></button>'), ['button-name'])
+        self.assertEqual(self.rules('<button ARIA-LABEL="" aria-label="Go"></button>'), ['button-name'])
+        self.assertEqual(self.rules('<button aria-label="Go" aria-label=""></button>'), [])
+        self.assertEqual(self.rules('<span id="a" id="b">Go</span><button aria-labelledby="b"></button>'), ['button-name'])
+
+    def test_html_ascii_whitespace_tokenizing(self):
+        for space in ['\u0085', '\u00a0', '\u2028', '\ufeff', '\u3000', '\v']:
+            with self.subTest(space=space):
+                self.assertEqual(self.rules(f'<input {space}aria-label=Go>'), ['form-label'])
+                self.assertEqual(self.rules(f'<input data-x=x{space}aria-label=Go>'), ['form-label'])
+                self.assertEqual(self.rules(f'<input{space} aria-label=Go>'), [])
+        for space in ['\t', '\n', '\f', '\r', ' ']:
+            self.assertEqual(self.rules(f'<input{space}aria-label{space}={space}Go>'), [])
+
+    def test_unicode_button_text(self):
+        for space in ['\u0085', '\u00a0', '\u2028', '\ufeff', '\u3000']:
+            with self.subTest(space=space):
+                self.assertEqual(self.rules(f'<button>{space}</button>'), [] if space == '\u0085' else ['button-name'])
+                self.assertEqual(self.rules(f'<button>{space}Go{space}</button>'), [])
+
+    def test_foreign_and_html_cdata(self):
+        for name in ['svg', 'math']:
+            with self.subTest(name=name):
+                self.assertEqual(self.rules(f'<{name}><![CDATA[<img>]]></{name}>'), [])
+                self.assertEqual(self.rules(f'<button><{name}><g><![CDATA[Go]]></g></{name}></button>'), [])
+                self.assertEqual(self.rules(f'<{name}><![CDATA[<img>]]></{name}><img>'), ['image-alt-missing'])
+                self.assertEqual(self.rules(f'<{name}><![CDATA[<img>'), [])
+                self.assertEqual(self.rules(f'<button><{name}><![CDATA[&#32;]]></{name}></button>'), [])
+        self.assertEqual(self.rules('<![CDATA[<img>]]>'), [])
+        self.assertEqual(self.rules('<![CDATA[<img><img>]]>'), ['image-alt-missing'])
+        self.assertEqual(self.rules('<button><![CDATA[Go]]></button>'), ['button-name'])
+
+    def test_crlf_and_lone_cr_locations(self):
+        for newline in ['\r', '\r\n', '\n']:
+            with self.subTest(newline=newline):
+                report = scan_source(f'<p>{newline}<img>', target='page.html', fragment=True)
+                self.assertEqual([finding['location'] for finding in report['findings']], [{'line': 2, 'column': 1, 'excerpt': '<img>'}])
+                multiline = scan_source(f'😀{newline}<img{newline}src="x">{newline}😀<img>', target='page.html', fragment=True)
+                self.assertEqual([finding['location'] for finding in multiline['findings']], [
+                    {'line': 2, 'column': 1, 'excerpt': '<img src="x">'},
+                    {'line': 4, 'column': 2, 'excerpt': '<img>'},
+                ])
 
 
 if __name__ == "__main__":

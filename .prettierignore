@@ -1,1 +1,3 @@
 pnpm-lock.yaml
+# Malformed source and literal CR/CRLF are contract inputs.
+spec/fixtures/static-parser-edges.html

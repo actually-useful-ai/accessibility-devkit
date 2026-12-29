@@ -62,6 +62,8 @@ makeKeyboardDraggable(sliderThumb, {
 });
 ```
 
+Arrow keys held with Alt, Ctrl, or Meta are ignored without canceling their default behavior; Shift retains ordinary arrow movement.
+
 ## Tremor Tolerance
 
 ### preventRapidRepeat
