@@ -1,5 +1,13 @@
 # @accessibility-devkit/mcp
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [1f188c1]
+  - @accessibility-devkit/core@1.2.1
+  - @accessibility-devkit/cli@1.2.1
+
 ## 0.2.0
 
 ### Minor Changes

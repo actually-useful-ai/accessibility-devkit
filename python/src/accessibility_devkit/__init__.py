@@ -20,4 +20,4 @@ __all__ = [
     "scan_source",
 ]
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
